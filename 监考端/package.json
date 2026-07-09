@@ -1,0 +1,14 @@
+{
+  "name": "studio-exam-system",
+  "version": "1.0.0",
+  "description": "Offline LAN exam system for studio entrance exams.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "dependencies": {},
+  "engines": {
+    "node": ">=18"
+  }
+}

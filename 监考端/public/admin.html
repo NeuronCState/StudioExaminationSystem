@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>监考端</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="admin-page">
+  <main class="admin-shell">
+    <section class="topbar">
+      <div>
+        <div class="eyebrow">Exam Control</div>
+        <h1>监考端</h1>
+        <p>统一开考、查看连接状态；学生断线一次后会持续标红并记录时间。</p>
+      </div>
+      <div class="admin-stats">
+        <span id="serverStatus" class="badge">连接中</span>
+        <span id="studentCount" class="badge">0 人</span>
+      </div>
+    </section>
+
+    <section class="control-grid">
+      <div class="panel control-card">
+        <div>
+          <div class="screen-kicker">Exam State</div>
+          <h2 id="examStateTitle">等待开考</h2>
+          <p id="examStateText">考生登记后会停留在候考室。</p>
+        </div>
+        <button id="startExamBtn" type="button" class="primary">开始考试</button>
+      </div>
+      <div class="panel control-card compact">
+        <div class="metric">
+          <span>在线</span>
+          <strong id="onlineCount">0</strong>
+        </div>
+        <div class="metric">
+          <span>异常</span>
+          <strong id="alertCount">0</strong>
+        </div>
+        <div class="metric">
+          <span>已提交</span>
+          <strong id="submittedCount">0</strong>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="table-toolbar">
+        <h2>考生状态</h2>
+        <button id="refreshBtn" type="button">刷新</button>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>姓名</th>
+              <th>联系电话</th>
+              <th>考试状态</th>
+              <th>在线</th>
+              <th>异常</th>
+              <th>断线次数</th>
+              <th>最近断线</th>
+              <th>最近保存</th>
+            </tr>
+          </thead>
+          <tbody id="studentsBody">
+            <tr><td colspan="8" class="empty">暂无考生</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>答卷详情</h2>
+      <pre id="detailBox" class="detail-box">点击表格中的考生查看详情。</pre>
+    </section>
+  </main>
+  <script src="/admin.js"></script>
+</body>
+</html>

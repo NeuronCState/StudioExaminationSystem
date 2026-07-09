@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工作室考试考生端</title>
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <main class="shell">
+    <section class="card">
+      <h1>工作室考试考生端</h1>
+      <p>请先连接监考电脑 Wi-Fi 热点，再输入监考端地址。</p>
+
+      <form id="connectForm">
+        <label>
+          监考端地址
+          <input id="serverAddress" placeholder="例如 192.168.137.1:3000" autocomplete="off" required>
+        </label>
+        <button type="submit">进入考试</button>
+      </form>
+
+      <div class="tips">
+        <p>如果监考老师给的是完整地址，也可以直接填写：</p>
+        <code>http://192.168.137.1:3000</code>
+      </div>
+      <div id="status" class="status"></div>
+    </section>
+  </main>
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

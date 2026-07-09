@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>工作室入学考试</title>
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body class="student-page">
+  <main class="app-shell">
+    <header class="app-header">
+      <div>
+        <div class="eyebrow">Studio Entrance Exam</div>
+        <h1>工作室入学考试</h1>
+      </div>
+      <div id="connectionBadge" class="badge">未登录</div>
+    </header>
+
+    <section id="loginPanel" class="screen-card auth-card">
+      <div class="screen-kicker">Step 01</div>
+      <h2>填写考生信息</h2>
+      <p>请使用真实姓名和可联系到你的电话。提交后会进入候考室，等待监考端统一开考。</p>
+      <form id="loginForm" class="stack-form">
+        <label>
+          姓名
+          <input name="nickname" autocomplete="name" placeholder="请输入姓名" required>
+        </label>
+        <label>
+          联系电话
+          <input name="contact" autocomplete="tel" placeholder="请输入联系电话" required>
+        </label>
+        <button type="submit" class="primary full-width">进入候考室</button>
+      </form>
+    </section>
+
+    <section id="waitingPanel" class="screen-card waiting-card hidden">
+      <div class="waiting-mark" aria-hidden="true"></div>
+      <div class="screen-kicker">Waiting Room</div>
+      <h2>请等待监考老师开始考试</h2>
+      <p>你已经连接到监考端。保持本页面打开，开考后会自动进入第一题。</p>
+      <div class="wait-meta">
+        <span id="studentNameView">考生</span>
+        <span id="waitStatus">等待开考</span>
+      </div>
+    </section>
+
+    <form id="examForm" class="exam-screen hidden">
+      <section class="exam-meta">
+        <div>
+          <div class="eyebrow">Question</div>
+          <h2 id="questionCounter">第 1 / 1 题</h2>
+        </div>
+        <div class="exam-side-status">
+          <span id="saveStatus">尚未保存</span>
+          <span id="progressText">0%</span>
+        </div>
+      </section>
+
+      <div class="progress-track">
+        <div id="progressBar" class="progress-bar"></div>
+      </div>
+
+      <section class="screen-card question-card">
+        <div id="questionType" class="screen-kicker">常识题</div>
+        <h3 id="questionTitle"></h3>
+        <p id="questionDescription"></p>
+        <pre id="questionCode" class="hidden"><code></code></pre>
+        <div id="answerMount"></div>
+      </section>
+
+      <section class="exam-actions">
+        <button id="prevBtn" type="button">上一题</button>
+        <div class="action-group">
+          <button id="saveBtn" type="button">保存</button>
+          <button id="nextBtn" type="button" class="primary">下一题</button>
+          <button id="submitBtn" type="submit" class="primary hidden">提交答卷</button>
+        </div>
+      </section>
+    </form>
+
+    <section id="submittedPanel" class="screen-card waiting-card hidden">
+      <div class="screen-kicker">Submitted</div>
+      <h2>答卷已提交</h2>
+      <p>请保持座位，等待监考老师后续安排。</p>
+    </section>
+  </main>
+  <script src="/student.js"></script>
+</body>
+</html>
