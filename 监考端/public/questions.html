@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>301 工作室 · 题库管理</title>
+  <link rel="stylesheet" href="/questions.css">
+</head>
+<body>
+  <main class="shell">
+    <nav class="paper-nav" aria-label="试卷导航">
+      <a class="brand" href="/admin"><span>301</span><strong>监考管理平台</strong><small>题库编辑器</small></a>
+      <div class="paper-tree">
+        <p class="nav-label">试卷结构</p>
+        <button class="paper-button paper-parent active" data-paper="1" type="button"><span>第一套</span><small>常识与兴趣</small><b id="paperOneCount">0</b></button>
+        <div class="module-list" id="paperOneModules">
+          <button class="module-button active" data-module="hardware" type="button">硬件开发 <b id="hardwareCount">0</b></button>
+          <button class="module-button" data-module="software" type="button">软件开发 <b id="softwareCount">0</b></button>
+          <button class="module-button" data-module="ai" type="button">人工智能 <b id="aiCount">0</b></button>
+          <button class="module-button" data-module="c" type="button">C 语言基础 <b id="cCount">0</b></button>
+        </div>
+        <button class="paper-button" data-paper="2" type="button"><span>第二套</span><small>代码推理</small><b id="paperTwoCount">0</b></button>
+        <button class="paper-button" data-paper="3" type="button"><span>第三套</span><small>开放题</small><b id="paperThreeCount">0</b></button>
+      </div>
+      <div class="admin-chip"><span>监考员</span><small>本机题库 · SQLite</small></div>
+    </nav>
+    <section class="question-column">
+      <header class="column-header"><div><a class="back-link" href="/admin">← 返回监考台</a><span class="eyebrow" id="listEyebrow">第一套 · 硬件开发</span><h1>题目列表</h1><p id="listCount">0 题</p></div><button id="createQuestion" class="black-button" type="button">新建题目</button></header>
+      <label class="search"><span>搜索</span><input id="search" type="search" placeholder="搜索题目内容或编号"></label>
+      <div class="status-tabs"><button class="filter active" data-status="all" type="button">全部</button><button class="filter" data-status="active" type="button">启用</button><button class="filter" data-status="draft" type="button">草稿</button><button class="filter" data-status="retired" type="button">停用</button></div>
+      <div id="questionList" class="question-list"></div>
+    </section>
+    <form id="editor" class="editor">
+      <div class="editor-header"><div><span class="eyebrow">QUESTION EDITOR</span><h2>编辑题目</h2></div><span id="saveState" class="save-state">未选择题目</span></div>
+      <div class="empty" id="empty">从中间列表选择题目开始编辑</div>
+      <div id="fields" hidden>
+        <div class="settings"><label>题型<input id="type" readonly></label><label>题目状态<select id="status"><option value="draft">草稿</option><option value="active">启用</option><option value="retired">停用</option></select></label><label>分值<input id="points" type="number" min="0" step="1" required></label></div>
+        <label>题目内容<textarea id="description" rows="5" placeholder="输入题干" required></textarea></label>
+        <label>代码片段（可选）<textarea id="code" rows="5" class="mono" placeholder="如题目包含代码，在此填写"></textarea></label>
+        <section class="options-section"><div class="section-heading"><h3>选项设置</h3><span>选择题填写 A–D；主观题可留空</span></div><div id="options"></div></section>
+        <div class="answer-row"><span>正确答案</span><div id="answerChoices" class="answer-choices"></div><input id="answer" aria-label="正确答案" placeholder="主观题留空"></div>
+        <div class="actions"><div><strong id="questionId">—</strong><small id="revision">—</small></div><button class="black-button" type="submit">保存修改</button></div>
+      </div>
+    </form>
+  </main>
+  <script src="/questions.js"></script>
+</body>
+</html>

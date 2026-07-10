@@ -1,38 +1,38 @@
 **Comparison Target**
 
-- Source visual truth: `/Users/zhangxuanning/.codex/generated_images/019f4a3f-964b-7982-aa60-e6dfd2b2aee4/exec-06067740-93e6-4ff9-9bcb-c1dd1098e4c3.png` (selected visual direction 1: 实时指挥台).
-- Implementation capture: in-app Browser capture of `http://127.0.0.1:3000/admin`.
-- Viewport: 1600 × 900 desktop (16:9).
-- State: live session waiting to start, no candidates connected.
-- Full-view evidence: verified the complete header, exam controls, metric cards, roster table, and selected-candidate panel in one viewport.
-- Focused-region evidence: verified the empty-state detail panel and the active “开始考试” control.
+- Source visual truth: `/Users/zhangxuanning/.codex/generated_images/019f4bf1-63ad-7721-a406-e92b35dc871d/exec-b912e7ed-687b-46a9-8010-82f3f7883cce.png` (selected question-bank workbench direction).
+- Implementation capture: in-app Browser capture of `http://127.0.0.1:3101/admin/questions` using an isolated local test server.
+- Viewport: 1600 × 900 desktop.
+- State: first paper → hardware module, question 1 selected and editable.
+- Full-view evidence: compared the selected mock and the rendered three-column workbench in the same desktop state.
+- Focused-region evidence: verified the editor’s type/status/points row, four answer-option rows, selected correct-answer control, and save action.
 
 **Interactions checked**
 
-- SSE connection badge renders as 在线.
-- Candidate roster and metrics render from `/api/admin/students`.
-- Candidate row selection loads `/api/admin/student/:id` into the right detail panel.
-- Start-exam control is wired to `/api/admin/exam/start`.
-- Raw JSON disclosure and responsive layout are implemented.
-- JavaScript syntax checks and `git diff --check` pass.
-- Console errors: none observed in the in-app Browser capture.
+- The transition from `/admin` to `/admin/questions` is animated.
+- The left navigation exposes all three papers: Paper 1 with four modules, Paper 2 as one module, and Paper 3 as one module.
+- Paper 1 shows hardware/software/AI/C counts of 20/20/20/30; Papers 2 and 3 show 20 and 1 respectively.
+- Selecting Paper 2 updates the question-list context to “第二套 · 代码推理”.
+- Selecting a question populates its editor with options, correct answer, points, status, and revision data.
+- JavaScript syntax checks and `git diff --check` pass. Browser console errors: none observed.
 
 **Findings**
 
-- No actionable P0, P1, or P2 differences. The monitor implementation preserves the selected direction’s monochrome command-center composition: compact top command bar, high-signal metrics, dense central roster, and a rounded right-side detail rail.
-- Typography and spacing use the same warm-white, black, and neutral-gray system as the candidate frontend, with restrained radii and clear hierarchy.
-- The dashboard keeps all primary monitoring information visible at 16:9 while allowing the roster and detail rail to scroll independently on smaller screens.
-- Empty, selected, submitted, abnormal, and disconnected candidate states have explicit visual treatments in the monitor stylesheet.
+- [Resolved P1] The initial selected-question state still showed the empty-state prompt beneath the editor.
+  Fix: added an explicit `[hidden]{display:none!important}` rule so the active editor occupies the full content area.
+- No remaining actionable P0, P1, or P2 differences. The implementation intentionally replaces the mock’s generic taxonomy rail with the requested three-paper navigation and removes tag/analysis fields.
 
-**Implementation Checklist**
+**Required Fidelity Surfaces**
 
-1. Completed: rebuilt `监考端/public/admin.html` around the selected 实时指挥台 direction.
-2. Completed: added monitor-specific styling in `监考端/public/admin.css`.
-3. Completed: connected roster, metrics, SSE status, candidate detail, progress, and connection timeline in `监考端/public/admin.js`.
-4. Completed: exposed answer count and current paper/module fields from `监考端/server.js`.
+- Typography: compact identifiers and strong Chinese display hierarchy preserve the reference’s editorial administration feel.
+- Spacing and layout rhythm: the 236/420/flexible desktop grid, quiet dividers, and dense list/editor spacing match the source workbench proportions.
+- Colors and visual tokens: warm white, black primary actions, muted gray borders, and restrained state colors are consistent with the selected direction.
+- Image quality and assets: the target contains no required raster assets; no placeholder imagery or custom visual assets were introduced.
+- Copy and content: paper/module labels and editing fields use the requested terminology; tags and explanation fields are absent.
 
 **Comparison History**
 
-- Iteration 1: implemented the selected monitor direction and verified the complete empty live-session dashboard at 1600 × 900. No P0/P1/P2 mismatch found and no console errors observed.
+- Iteration 1: the initial capture exposed the lingering empty-state prompt; fixed the hidden state.
+- Iteration 2: captured the selected hardware question after the fix and confirmed the full editor layout.
 
 final result: passed

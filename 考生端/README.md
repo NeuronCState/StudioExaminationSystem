@@ -1,14 +1,13 @@
 # 考生端
 
-这是一个 Tauri 考生客户端。它只负责输入监考端地址并打开考试页面，考试逻辑仍由监考端提供。
+这是一个浏览器考生端页面。它只负责输入监考端地址并打开考试页面，考试逻辑仍由监考端提供。
 
 ## 开发环境
 
 需要安装：
 
 - Node.js
-- Rust
-- Tauri 依赖环境
+- Node.js 18 或更高版本
 
 第一次构建前：
 
@@ -22,46 +21,16 @@ npm install
 npm run dev
 ```
 
-## 打包
-
-Windows x64 需要在 Windows 上构建：
-
-```bash
-npm run build:win-x64
-```
-
-macOS x64：
-
-```bash
-rustup target add x86_64-apple-darwin
-npm run build:mac-x64
-```
-
-macOS arm64：
-
-```bash
-rustup target add aarch64-apple-darwin
-npm run build:mac-arm64
-```
-
-macOS 通用包：
-
-```bash
-rustup target add x86_64-apple-darwin aarch64-apple-darwin
-npm run build:mac-universal
-```
-
-构建产物通常位于：
+## 构建
 
 ```text
-src-tauri/target/
+npm run build
 ```
 
-说明：`npm run build:*` 会先用 Vite 构建启动页，再由 Tauri 打包桌面应用。
+构建产物位于 `dist/`。
 
-## 鸿蒙
+## 使用方式
 
-Tauri 当前不适合作为鸿蒙打包方案。鸿蒙建议使用以下二选一：
+启动后，在浏览器页面中填写监考电脑的局域网地址，例如 `192.168.137.1:3000`（也可填写完整的 `http://` 或 `https://` 地址）。页面会打开该地址提供的考生页面，并记住上次输入的地址。
 
-- 直接用系统浏览器访问监考端地址。
-- 单独开发 ArkTS + Web 组件客户端，加载同一个监考端考试页面。
+浏览器兼容 Windows、macOS 和鸿蒙设备。

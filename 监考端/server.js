@@ -4,21 +4,32 @@ const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
 const { WebSocketServer, WebSocket } = require("ws");
+const { openQuestionBank } = require("./question-bank");
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, "submissions");
+const QUESTION_BANK_DIR = path.join(__dirname, "data");
 const PUBLIC_DIR = path.join(__dirname, "public");
 const PING_TIMEOUT_MS = 15000;
 const BODY_LIMIT = 30 * 1024 * 1024;
+const ADMIN_PASSWORD = "arona";
 
 ensureDir(DATA_DIR);
+clearDirectory(DATA_DIR);
+const questionBank = openQuestionBank({
+  dataDir: QUESTION_BANK_DIR,
+  studentMarkdownPath: path.join(__dirname, "..", "考题内容", "工作室入学考试-学生版.md"),
+  teacherMarkdownPath: path.join(__dirname, "..", "考题内容", "工作室入学考试.md")
+});
 
 const students = new Map();
 const adminClients = new Set();
+const adminTokens = new Set();
 const socketServer = new WebSocketServer({ noServer: true });
 const examState = {
   started: false,
-  startedAt: null
+  startedAt: null,
+  sessionId: crypto.randomUUID()
 };
 
 const server = http.createServer(async (req, res) => {
@@ -33,8 +44,21 @@ const server = http.createServer(async (req, res) => {
       return sendFile(res, path.join(PUBLIC_DIR, "admin.html"));
     }
 
+    if (req.method === "GET" && url.pathname === "/admin/questions") {
+      return sendFile(res, path.join(PUBLIC_DIR, "questions.html"));
+    }
+
     if (req.method === "GET" && url.pathname === "/api/admin/students") {
+      if (!requireAdmin(req, res)) return;
       return sendJson(res, getAdminSnapshot());
+    }
+
+    if (req.method === "POST" && url.pathname === "/api/admin/auth") {
+      const body = await readJsonBody(req);
+      if (body.password !== ADMIN_PASSWORD) return sendJson(res, { error: "密码错误" }, 401);
+      const token = crypto.randomBytes(32).toString("hex");
+      adminTokens.add(token);
+      return sendJson(res, { token });
     }
 
     if (req.method === "GET" && url.pathname === "/api/exam/state") {
@@ -42,19 +66,44 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === "GET" && url.pathname === "/api/question-bank") {
-      return sendJson(res, { markdown: fs.readFileSync(path.join(__dirname, "..", "考题内容", "工作室入学考试-学生版.md"), "utf8") });
+      return sendJson(res, { bank: questionBank.getPublicBank() });
+    }
+
+    if (req.method === "GET" && url.pathname === "/api/admin/question-bank") {
+      if (!requireAdmin(req, res)) return;
+      return sendJson(res, { bank: questionBank.getAdminBank() });
+    }
+    if (req.method === "POST" && url.pathname === "/api/admin/questions") {
+      if (!requireAdmin(req, res)) return;
+      return handleQuestionCreate(req, res);
+    }
+    if (req.method === "PATCH" && url.pathname.startsWith("/api/admin/questions/")) {
+      if (!requireAdmin(req, res)) return;
+      return handleQuestionUpdate(req, res, decodeURIComponent(url.pathname.slice("/api/admin/questions/".length)));
     }
 
     if (req.method === "GET" && url.pathname.startsWith("/api/admin/student/")) {
-      const id = decodeURIComponent(url.pathname.replace("/api/admin/student/", ""));
+      if (!requireAdmin(req, res)) return;
+      const studentPath = url.pathname.replace("/api/admin/student/", "");
+      const fileMatch = studentPath.match(/^([^/]+)\/file\/([^/]+)$/);
+      if (fileMatch) return handleAdminStudentFile(res, decodeURIComponent(fileMatch[1]), decodeURIComponent(fileMatch[2]));
+      const id = decodeURIComponent(studentPath);
       return handleAdminStudent(res, id);
     }
 
+    if (req.method === "POST" && url.pathname.startsWith("/api/admin/student/") && url.pathname.endsWith("/review")) {
+      if (!requireAdmin(req, res)) return;
+      const id = decodeURIComponent(url.pathname.replace("/api/admin/student/", "").replace(/\/review$/, ""));
+      return handleAdminReview(req, res, id);
+    }
+
     if (req.method === "POST" && url.pathname === "/api/admin/exam/start") {
+      if (!requireAdmin(req, res)) return;
       return handleStartExam(res);
     }
 
     if (req.method === "POST" && url.pathname === "/api/admin/exam/reset") {
+      if (!requireAdmin(req, res)) return;
       return handleResetExam(res);
     }
 
@@ -107,11 +156,23 @@ server.on("upgrade", (req, socket, head) => {
     socket.destroy();
     return;
   }
+  if (url.pathname === "/ws/admin" && !adminTokens.has(url.searchParams.get("token"))) {
+    socket.destroy();
+    return;
+  }
   socketServer.handleUpgrade(req, socket, head, (ws) => {
     if (url.pathname === "/ws/admin") handleAdminSocket(ws);
     else handleStudentSocket(ws, url);
   });
 });
+
+function requireAdmin(req, res) {
+  const header = String(req.headers.authorization || "");
+  const token = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (adminTokens.has(token)) return true;
+  sendJson(res, { error: "需要监考端密码" }, 401);
+  return false;
+}
 
 setInterval(() => {
   let changed = false;
@@ -169,11 +230,11 @@ function handleStudentSocket(ws, url) {
         ws.send(JSON.stringify({ type: "pong", at: student.lastSeenAt }));
         broadcastAdmin();
       } else if (message.type === "save") {
-        const savedAt = saveStudentAnswers(student, message.answers, message.openQuestion);
+        const savedAt = saveStudentAnswers(student, message.answers, message.currentScore, message.openQuestion);
         ws.send(JSON.stringify({ type: "saved", savedAt }));
         broadcastAdmin();
       } else if (message.type === "submit") {
-        const submittedAt = submitStudent(student, message.answers, message.openQuestion, message.files || []);
+        const submittedAt = submitStudent(student, message.answers, message.currentScore, message.openQuestion, message.files || []);
         ws.send(JSON.stringify({ type: "submitted", submittedAt }));
         broadcastAdmin();
       }
@@ -184,7 +245,7 @@ function handleStudentSocket(ws, url) {
 
   ws.on("close", () => {
     student.studentClients.delete(ws);
-    if (student.studentClients.size === 0) markDisconnected(student, "websocket-close");
+    if (!student.resetting && student.studentClients.size === 0) markDisconnected(student, "websocket-close");
   });
   ws.on("error", () => ws.close());
 }
@@ -204,7 +265,7 @@ async function handleSave(req, res) {
   const student = students.get(String(body.studentId || ""));
   if (!student) return sendJson(res, { error: "Invalid studentId" }, 404);
 
-  const savedAt = saveStudentAnswers(student, body.answers, body.openQuestion);
+  const savedAt = saveStudentAnswers(student, body.answers, body.currentScore, body.openQuestion);
   broadcastAdmin();
   sendJson(res, { ok: true, savedAt });
 }
@@ -214,9 +275,33 @@ async function handleSubmit(req, res) {
   const student = students.get(String(body.studentId || ""));
   if (!student) return sendJson(res, { error: "Invalid studentId" }, 404);
 
-  const submittedAt = submitStudent(student, body.answers, body.openQuestion, body.files || []);
+  const submittedAt = submitStudent(student, body.answers, body.currentScore, body.openQuestion, body.files || []);
   broadcastAdmin();
   sendJson(res, { ok: true, submittedAt, uploadedFiles: student.uploadedFiles || [] });
+}
+
+async function handleQuestionUpdate(req, res, questionId) {
+  const body = await readJsonBody(req);
+  try {
+    const question = questionBank.updateQuestion(questionId, body);
+    if (!question) return sendJson(res, { error: { code: "NOT_FOUND", message: "题目不存在" } }, 404);
+    sendJson(res, { data: question });
+  } catch (error) {
+    const status = error.code === "REVISION_CONFLICT" || error.code === "CONFLICT" ? 409 : error.code === "VALIDATION_ERROR" ? 422 : 500;
+    sendJson(res, { error: { code: error.code || "SERVER_ERROR", message: error.message } }, status);
+  }
+}
+
+async function handleQuestionCreate(req, res) {
+  const body = await readJsonBody(req);
+  try {
+    const question = questionBank.createQuestion(body);
+    res.setHeader("Location", `/api/admin/questions/${encodeURIComponent(question.id)}`);
+    sendJson(res, { data: question }, 201);
+  } catch (error) {
+    const status = error.code === "CONFLICT" ? 409 : error.code === "VALIDATION_ERROR" ? 422 : 500;
+    sendJson(res, { error: { code: error.code || "SERVER_ERROR", message: error.message } }, status);
+  }
 }
 
 function touchStudent(student) {
@@ -228,22 +313,25 @@ function touchStudent(student) {
   writeStudentFiles(student);
 }
 
-function saveStudentAnswers(student, answers, openQuestion) {
+function saveStudentAnswers(student, answers, currentScore, openQuestion) {
   student.answers = answers || {};
+  student.currentScore = questionBank.calculateScore(student.answers);
   student.openQuestion = openQuestion || {};
   student.lastSavedAt = nowIso();
   touchStudent(student);
   writeJson(path.join(student.dir, "answers.json"), {
     student: publicStudent(student),
     answers: student.answers,
+    currentScore: student.currentScore,
     openQuestion: student.openQuestion,
     lastSavedAt: student.lastSavedAt
   });
   return student.lastSavedAt;
 }
 
-function submitStudent(student, answers, openQuestion, files) {
+function submitStudent(student, answers, currentScore, openQuestion, files) {
   student.answers = answers || {};
+  student.currentScore = questionBank.calculateScore(student.answers);
   student.openQuestion = openQuestion || {};
   student.status = "submitted";
   student.submittedAt = nowIso();
@@ -253,6 +341,7 @@ function submitStudent(student, answers, openQuestion, files) {
   writeJson(path.join(student.dir, "answers.json"), {
     student: publicStudent(student),
     answers: student.answers,
+    currentScore: student.currentScore,
     openQuestion: student.openQuestion,
     submittedAt: student.submittedAt,
     uploadedFiles
@@ -280,28 +369,20 @@ function handleStartExam(res) {
 }
 
 function handleResetExam(res) {
+  examState.sessionId = crypto.randomUUID();
   examState.started = false;
   examState.startedAt = null;
   for (const student of students.values()) {
-    student.status = "waiting";
-    student.answers = {};
-    student.openQuestion = {};
-    student.lastSavedAt = null;
-    student.submittedAt = null;
-    student.uploadedFiles = [];
-    student.hasDisconnected = false;
-    student.disconnectCount = 0;
-    student.lastDisconnectAt = null;
-    writeJson(path.join(student.dir, "answers.json"), {
-      student: publicStudent(student),
-      answers: {},
-      openQuestion: {}
-    });
-    writeStudentFiles(student);
+    student.resetting = true;
     for (const client of student.studentClients) {
-      if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: "reset" }));
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(JSON.stringify({ type: "reset", exam: examState }));
+        client.close(1000, "Exam reset");
+      }
     }
   }
+  students.clear();
+  clearDirectory(DATA_DIR);
   broadcastExamState();
   broadcastAdmin();
   sendJson(res, { ok: true, exam: examState });
@@ -321,8 +402,39 @@ function handleAdminStudent(res, id) {
     student: publicStudent(student),
     answers: student.answers,
     openQuestion: student.openQuestion,
-    logs: student.logs
+    logs: student.logs,
+    uploadedFiles: student.uploadedFiles || [],
+    review: student.review || null
   });
+}
+
+function handleAdminStudentFile(res, id, savedName) {
+  const student = students.get(id);
+  if (!student || !student.uploadedFiles?.some((file) => file.savedName === savedName)) {
+    return sendJson(res, { error: "File not found" }, 404);
+  }
+  const target = path.join(student.dir, "open-question", savedName);
+  if (!target.startsWith(path.join(student.dir, "open-question"))) return sendJson(res, { error: "Invalid file" }, 400);
+  if (!fs.existsSync(target)) return sendJson(res, { error: "File not found" }, 404);
+  res.setHeader("Content-Type", "text/html; charset=utf-8");
+  res.setHeader("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; font-src data:;");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  fs.createReadStream(target).pipe(res);
+}
+
+async function handleAdminReview(req, res, id) {
+  const student = students.get(id);
+  if (!student) return sendJson(res, { error: "Not found" }, 404);
+  const body = await readJsonBody(req);
+  const status = ["unreviewed", "reviewed", "needs_attention"].includes(body.status) ? body.status : "unreviewed";
+  student.review = {
+    status,
+    note: String(body.note || "").slice(0, 500),
+    reviewedAt: status === "unreviewed" ? null : nowIso()
+  };
+  writeJson(path.join(student.dir, "review.json"), student.review);
+  broadcastAdmin();
+  sendJson(res, { ok: true, review: student.review });
 }
 
 function createStudent({ nickname, contact, major }) {
@@ -350,6 +462,7 @@ function createStudent({ nickname, contact, major }) {
     submittedAt: null,
     status: examState.started ? "in_progress" : "waiting",
     answers: {},
+    currentScore: 0,
     openQuestion: {},
     logs: [],
     studentClients: new Set()
@@ -431,7 +544,12 @@ function publicStudent(student) {
     submittedAt: student.submittedAt,
     status: student.status,
     answerCount,
+    currentScore: student.currentScore,
     answerCounts: {
+      paperOneHardware: answerIds.filter((id) => id.startsWith("hardware-")).length,
+      paperOneSoftware: answerIds.filter((id) => id.startsWith("software-")).length,
+      paperOneAi: answerIds.filter((id) => id.startsWith("ai-")).length,
+      paperOneC: answerIds.filter((id) => id.startsWith("c-")).length,
       paperOne: answerIds.filter((id) => /^(hardware|software|ai|c)-/.test(id)).length,
       paperTwo: answerIds.filter((id) => id.startsWith("p2-")).length,
       paperThree: answerIds.filter((id) => id.startsWith("p3-")).length
@@ -439,7 +557,10 @@ function publicStudent(student) {
     phase: student.openQuestion?.phase || 1,
     activeModule: student.openQuestion?.activeModule || null,
     questionIndex: student.openQuestion?.questionIndex ?? null,
-    dirName: student.dirName
+    dirName: student.dirName,
+    uploadedFiles: student.uploadedFiles || [],
+    reviewStatus: student.review?.status || "unreviewed",
+    reviewedAt: student.review?.reviewedAt || null
   };
 }
 
@@ -525,6 +646,18 @@ function sendFile(res, file) {
 
 function ensureDir(dir) {
   fs.mkdirSync(dir, { recursive: true });
+}
+
+function normalizeScore(value) {
+  const score = Number(value);
+  return Number.isFinite(score) && score >= 0 ? score : 0;
+}
+
+function clearDirectory(dir) {
+  ensureDir(dir);
+  for (const entry of fs.readdirSync(dir)) {
+    fs.rmSync(path.join(dir, entry), { recursive: true, force: true });
+  }
 }
 
 function writeJson(file, data) {
