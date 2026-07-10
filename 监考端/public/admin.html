@@ -3,79 +3,15 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>监考端</title>
+  <title>301 工作室招生考试 · 监考端</title>
   <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/admin.css">
 </head>
 <body class="admin-page">
-  <main class="admin-shell">
-    <section class="topbar">
-      <div>
-        <div class="eyebrow">Exam Control</div>
-        <h1>监考端</h1>
-        <p>统一开考、查看连接状态；学生断线一次后会持续标红并记录时间。</p>
-      </div>
-      <div class="admin-stats">
-        <span id="serverStatus" class="badge">连接中</span>
-        <span id="studentCount" class="badge">0 人</span>
-      </div>
-    </section>
-
-    <section class="control-grid">
-      <div class="panel control-card">
-        <div>
-          <div class="screen-kicker">Exam State</div>
-          <h2 id="examStateTitle">等待开考</h2>
-          <p id="examStateText">考生登记后会停留在候考室。</p>
-        </div>
-        <button id="startExamBtn" type="button" class="primary">开始考试</button>
-      </div>
-      <div class="panel control-card compact">
-        <div class="metric">
-          <span>在线</span>
-          <strong id="onlineCount">0</strong>
-        </div>
-        <div class="metric">
-          <span>异常</span>
-          <strong id="alertCount">0</strong>
-        </div>
-        <div class="metric">
-          <span>已提交</span>
-          <strong id="submittedCount">0</strong>
-        </div>
-      </div>
-    </section>
-
-    <section class="panel">
-      <div class="table-toolbar">
-        <h2>考生状态</h2>
-        <button id="refreshBtn" type="button">刷新</button>
-      </div>
-      <div class="table-wrap">
-        <table>
-          <thead>
-            <tr>
-              <th>姓名</th>
-              <th>联系电话</th>
-              <th>考试状态</th>
-              <th>在线</th>
-              <th>异常</th>
-              <th>断线次数</th>
-              <th>最近断线</th>
-              <th>最近保存</th>
-            </tr>
-          </thead>
-          <tbody id="studentsBody">
-            <tr><td colspan="8" class="empty">暂无考生</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="panel">
-      <h2>答卷详情</h2>
-      <pre id="detailBox" class="detail-box">点击表格中的考生查看详情。</pre>
-    </section>
-  </main>
-  <script src="/admin.js"></script>
-</body>
-</html>
+  <main class="admin-console">
+    <header class="admin-header"><div class="admin-brand"><span class="brand-mark">301</span><div><span class="admin-overline">STUDIO ENTRANCE EXAM · INVIGILATOR</span><h1>工作室招生考试 · 监考端</h1></div></div><div class="admin-header-actions"><span id="serverStatus" class="admin-connection">连接中</span><span id="studentCount" class="admin-people">0 人</span><button id="refreshBtn" class="admin-icon-button" type="button" aria-label="刷新">↻</button></div></header>
+    <section class="exam-control-row"><div class="exam-control-copy"><span class="admin-overline">LIVE SESSION</span><h2 id="examStateTitle">等待开考</h2><p id="examStateText">考生登记后会停留在候考室。</p></div><button id="startExamBtn" type="button" class="admin-primary">开始考试 <span>→</span></button></section>
+    <section class="admin-metrics"><div class="admin-metric"><span>在线</span><strong id="onlineCount">0</strong><small>CONNECTED</small></div><div class="admin-metric"><span>异常</span><strong id="alertCount">0</strong><small>ATTENTION</small></div><div class="admin-metric"><span>已提交</span><strong id="submittedCount">0</strong><small>SUBMITTED</small></div><div class="admin-metric"><span>总人数</span><strong id="totalCount">0</strong><small>REGISTERED</small></div></section>
+    <section class="admin-workspace"><section class="roster-panel"><div class="roster-heading"><div><span class="admin-overline">CANDIDATE ROSTER</span><h2>考生状态</h2></div><span id="lastUpdated" class="last-updated">等待同步</span></div><div class="roster-table-wrap"><table class="roster-table"><thead><tr><th>考生信息</th><th>状态</th><th>答题进度</th><th>最近保存</th><th>异常</th></tr></thead><tbody id="studentsBody"><tr><td colspan="5" class="roster-empty">暂无考生</td></tr></tbody></table></div></section><aside class="candidate-panel"><div class="candidate-panel-top"><span class="admin-overline">SELECTED CANDIDATE</span><span class="live-dot"></span></div><div id="detailEmpty" class="detail-empty"><span class="detail-mark">＋</span><h3>选择一名考生</h3><p>点击左侧列表，查看连接记录与答题详情。</p></div><div id="detailContent" class="hidden"><div class="detail-identity"><div class="avatar" id="detailAvatar">—</div><div><h3 id="detailName">—</h3><p id="detailMeta">—</p></div></div><div id="detailStatus" class="detail-status"></div><div class="detail-section"><div class="detail-section-heading"><span>答题进度</span><strong id="detailProgressText">0 / 0</strong></div><div class="detail-track"><i id="detailProgressBar"></i></div><div class="paper-breakdown"><span>第一卷 <b id="detailPaperOne">—</b></span><span>第二卷 <b id="detailPaperTwo">—</b></span><span>第三卷 <b id="detailPaperThree">—</b></span></div></div><div class="detail-section"><div class="detail-section-heading"><span>连接记录</span><button id="detailRawBtn" type="button" class="text-button">查看答卷 JSON</button></div><div id="detailTimeline" class="detail-timeline"></div></div><pre id="detailRaw" class="detail-raw hidden"></pre></div></aside></section>
+  </main><script src="/admin.js"></script>
+</body></html>

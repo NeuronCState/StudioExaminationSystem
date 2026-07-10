@@ -350,6 +350,7 @@ function saveUploadedFiles(student, files) {
 }
 
 function publicStudent(student) {
+  const answerCount = Object.keys(student.answers || {}).length;
   return {
     id: student.id,
     nickname: student.nickname,
@@ -364,6 +365,10 @@ function publicStudent(student) {
     lastSavedAt: student.lastSavedAt,
     submittedAt: student.submittedAt,
     status: student.status,
+    answerCount,
+    phase: student.openQuestion?.phase || 1,
+    activeModule: student.openQuestion?.activeModule || null,
+    questionIndex: student.openQuestion?.questionIndex ?? null,
     dirName: student.dirName
   };
 }
