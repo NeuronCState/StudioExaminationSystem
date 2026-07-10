@@ -3,6 +3,7 @@ const fs = require("fs");
 const path = require("path");
 const os = require("os");
 const crypto = require("crypto");
+const { WebSocketServer, WebSocket } = require("ws");
 
 const PORT = Number(process.env.PORT || 3000);
 const DATA_DIR = path.join(__dirname, "submissions");
@@ -14,6 +15,7 @@ ensureDir(DATA_DIR);
 
 const students = new Map();
 const adminClients = new Set();
+const socketServer = new WebSocketServer({ noServer: true });
 const examState = {
   started: false,
   startedAt: null
@@ -29,14 +31,6 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/admin") {
       return sendFile(res, path.join(PUBLIC_DIR, "admin.html"));
-    }
-
-    if (req.method === "GET" && url.pathname.startsWith("/api/student/events")) {
-      return handleStudentEvents(req, res, url);
-    }
-
-    if (req.method === "GET" && url.pathname === "/api/admin/events") {
-      return handleAdminEvents(req, res);
     }
 
     if (req.method === "GET" && url.pathname === "/api/admin/students") {
@@ -103,6 +97,18 @@ server.listen(PORT, "0.0.0.0", () => {
   }
 });
 
+server.on("upgrade", (req, socket, head) => {
+  const url = new URL(req.url, `http://${req.headers.host || "localhost"}`);
+  if (url.pathname !== "/ws/student" && url.pathname !== "/ws/admin") {
+    socket.destroy();
+    return;
+  }
+  socketServer.handleUpgrade(req, socket, head, (ws) => {
+    if (url.pathname === "/ws/admin") handleAdminSocket(ws);
+    else handleStudentSocket(ws, url);
+  });
+});
+
 setInterval(() => {
   let changed = false;
   const now = Date.now();
@@ -134,15 +140,12 @@ async function handleRegister(req, res) {
   sendJson(res, { studentId: student.id, student: publicStudent(student), exam: examState });
 }
 
-function handleStudentEvents(req, res, url) {
+function handleStudentSocket(ws, url) {
   const studentId = String(url.searchParams.get("studentId") || "");
   const student = students.get(studentId);
-  if (!student) {
-    return sendJson(res, { error: "Invalid studentId" }, 404);
-  }
+  if (!student) return ws.close(1008, "Invalid studentId");
 
-  setupSse(res);
-  student.studentClients.add(res);
+  student.studentClients.add(ws);
   const wasOffline = !student.online;
   student.online = true;
   student.lastSeenAt = nowIso();
@@ -150,16 +153,36 @@ function handleStudentEvents(req, res, url) {
   logConnection(student, wasOffline && student.hasConnected ? "reconnected" : "connected");
   student.hasConnected = true;
   writeStudentFiles(student);
-  sendSse(res, "student", publicStudent(student));
-  sendSse(res, "exam_state", { exam: examState });
+  ws.send(JSON.stringify({ type: "connected", student: publicStudent(student), exam: examState }));
+  ws.send(JSON.stringify({ type: "exam_state", exam: examState }));
   broadcastAdmin();
 
-  req.on("close", () => {
-    student.studentClients.delete(res);
-    if (student.studentClients.size === 0) {
-      markDisconnected(student, "sse-close");
+  ws.on("message", async (raw) => {
+    try {
+      const message = JSON.parse(raw.toString());
+      if (message.type === "ping") {
+        touchStudent(student);
+        ws.send(JSON.stringify({ type: "pong", at: student.lastSeenAt }));
+        broadcastAdmin();
+      } else if (message.type === "save") {
+        const savedAt = saveStudentAnswers(student, message.answers, message.openQuestion);
+        ws.send(JSON.stringify({ type: "saved", savedAt }));
+        broadcastAdmin();
+      } else if (message.type === "submit") {
+        const submittedAt = submitStudent(student, message.answers, message.openQuestion, message.files || []);
+        ws.send(JSON.stringify({ type: "submitted", submittedAt }));
+        broadcastAdmin();
+      }
+    } catch (error) {
+      ws.send(JSON.stringify({ type: "error", message: error.message }));
     }
   });
+
+  ws.on("close", () => {
+    student.studentClients.delete(ws);
+    if (student.studentClients.size === 0) markDisconnected(student, "websocket-close");
+  });
+  ws.on("error", () => ws.close());
 }
 
 async function handlePing(req, res) {
@@ -167,12 +190,7 @@ async function handlePing(req, res) {
   const student = students.get(String(body.studentId || ""));
   if (!student) return sendJson(res, { error: "Invalid studentId" }, 404);
 
-  const wasOffline = !student.online;
-  student.online = true;
-  student.lastSeenAt = nowIso();
-  student.lastPingAt = Date.now();
-  if (wasOffline) logConnection(student, "reconnected");
-  writeStudentFiles(student);
+  touchStudent(student);
   broadcastAdmin();
   sendJson(res, { ok: true });
 }
@@ -182,20 +200,9 @@ async function handleSave(req, res) {
   const student = students.get(String(body.studentId || ""));
   if (!student) return sendJson(res, { error: "Invalid studentId" }, 404);
 
-  student.answers = body.answers || {};
-  student.openQuestion = body.openQuestion || {};
-  student.lastSavedAt = nowIso();
-  student.lastSeenAt = nowIso();
-  student.lastPingAt = Date.now();
-  writeJson(path.join(student.dir, "answers.json"), {
-    student: publicStudent(student),
-    answers: student.answers,
-    openQuestion: student.openQuestion,
-    lastSavedAt: student.lastSavedAt
-  });
-  writeStudentFiles(student);
+  const savedAt = saveStudentAnswers(student, body.answers, body.openQuestion);
   broadcastAdmin();
-  sendJson(res, { ok: true, savedAt: student.lastSavedAt });
+  sendJson(res, { ok: true, savedAt });
 }
 
 async function handleSubmit(req, res) {
@@ -203,14 +210,42 @@ async function handleSubmit(req, res) {
   const student = students.get(String(body.studentId || ""));
   if (!student) return sendJson(res, { error: "Invalid studentId" }, 404);
 
-  student.answers = body.answers || {};
-  student.openQuestion = body.openQuestion || {};
-  student.status = "submitted";
-  student.submittedAt = nowIso();
+  const submittedAt = submitStudent(student, body.answers, body.openQuestion, body.files || []);
+  broadcastAdmin();
+  sendJson(res, { ok: true, submittedAt, uploadedFiles: student.uploadedFiles || [] });
+}
+
+function touchStudent(student) {
+  const wasOffline = !student.online;
+  student.online = true;
   student.lastSeenAt = nowIso();
   student.lastPingAt = Date.now();
+  if (wasOffline) logConnection(student, "reconnected");
+  writeStudentFiles(student);
+}
 
-  const uploadedFiles = saveUploadedFiles(student, body.files || []);
+function saveStudentAnswers(student, answers, openQuestion) {
+  student.answers = answers || {};
+  student.openQuestion = openQuestion || {};
+  student.lastSavedAt = nowIso();
+  touchStudent(student);
+  writeJson(path.join(student.dir, "answers.json"), {
+    student: publicStudent(student),
+    answers: student.answers,
+    openQuestion: student.openQuestion,
+    lastSavedAt: student.lastSavedAt
+  });
+  return student.lastSavedAt;
+}
+
+function submitStudent(student, answers, openQuestion, files) {
+  student.answers = answers || {};
+  student.openQuestion = openQuestion || {};
+  student.status = "submitted";
+  student.submittedAt = nowIso();
+  touchStudent(student);
+  const uploadedFiles = saveUploadedFiles(student, files);
+  student.uploadedFiles = uploadedFiles;
   writeJson(path.join(student.dir, "answers.json"), {
     student: publicStudent(student),
     answers: student.answers,
@@ -219,8 +254,7 @@ async function handleSubmit(req, res) {
     uploadedFiles
   });
   writeStudentFiles(student);
-  broadcastAdmin();
-  sendJson(res, { ok: true, submittedAt: student.submittedAt, uploadedFiles });
+  return student.submittedAt;
 }
 
 function handleStartExam(res) {
@@ -241,13 +275,11 @@ function handleStartExam(res) {
   sendJson(res, { ok: true, exam: examState });
 }
 
-function handleAdminEvents(req, res) {
-  setupSse(res);
-  adminClients.add(res);
-  sendSse(res, "snapshot", getAdminSnapshot());
-  req.on("close", () => {
-    adminClients.delete(res);
-  });
+function handleAdminSocket(ws) {
+  adminClients.add(ws);
+  ws.send(JSON.stringify({ type: "snapshot", ...getAdminSnapshot() }));
+  ws.on("close", () => adminClients.delete(ws));
+  ws.on("error", () => adminClients.delete(ws));
 }
 
 function handleAdminStudent(res, id) {
@@ -350,7 +382,8 @@ function saveUploadedFiles(student, files) {
 }
 
 function publicStudent(student) {
-  const answerCount = Object.keys(student.answers || {}).length;
+  const answerIds = Object.keys(student.answers || {}).filter((id) => String(student.answers[id] || "").trim());
+  const answerCount = answerIds.length;
   return {
     id: student.id,
     nickname: student.nickname,
@@ -366,6 +399,11 @@ function publicStudent(student) {
     submittedAt: student.submittedAt,
     status: student.status,
     answerCount,
+    answerCounts: {
+      paperOne: answerIds.filter((id) => /^(hardware|software|ai|c)-/.test(id)).length,
+      paperTwo: answerIds.filter((id) => id.startsWith("p2-")).length,
+      paperThree: answerIds.filter((id) => id.startsWith("p3-")).length
+    },
     phase: student.openQuestion?.phase || 1,
     activeModule: student.openQuestion?.activeModule || null,
     questionIndex: student.openQuestion?.questionIndex ?? null,
@@ -384,7 +422,7 @@ function getAdminSnapshot() {
 function broadcastAdmin() {
   const snapshot = getAdminSnapshot();
   for (const client of adminClients) {
-    sendSse(client, "snapshot", snapshot);
+    if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: "snapshot", ...snapshot }));
   }
 }
 
@@ -392,24 +430,9 @@ function broadcastExamState() {
   const data = { exam: examState };
   for (const student of students.values()) {
     for (const client of student.studentClients) {
-      sendSse(client, "exam_state", data);
+      if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: "exam_state", ...data }));
     }
   }
-}
-
-function setupSse(res) {
-  res.writeHead(200, {
-    "Content-Type": "text/event-stream; charset=utf-8",
-    "Cache-Control": "no-cache, no-transform",
-    Connection: "keep-alive",
-    "X-Accel-Buffering": "no"
-  });
-  res.write(": connected\n\n");
-}
-
-function sendSse(res, event, data) {
-  res.write(`event: ${event}\n`);
-  res.write(`data: ${JSON.stringify(data)}\n\n`);
 }
 
 async function readJsonBody(req) {
