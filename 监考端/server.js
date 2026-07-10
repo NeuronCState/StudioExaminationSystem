@@ -54,6 +54,10 @@ const server = http.createServer(async (req, res) => {
       return handleStartExam(res);
     }
 
+    if (req.method === "POST" && url.pathname === "/api/admin/exam/reset") {
+      return handleResetExam(res);
+    }
+
     if (req.method === "POST" && url.pathname === "/api/student/register") {
       return handleRegister(req, res);
     }
@@ -270,6 +274,34 @@ function handleStartExam(res) {
     }
   }
 
+  broadcastExamState();
+  broadcastAdmin();
+  sendJson(res, { ok: true, exam: examState });
+}
+
+function handleResetExam(res) {
+  examState.started = false;
+  examState.startedAt = null;
+  for (const student of students.values()) {
+    student.status = "waiting";
+    student.answers = {};
+    student.openQuestion = {};
+    student.lastSavedAt = null;
+    student.submittedAt = null;
+    student.uploadedFiles = [];
+    student.hasDisconnected = false;
+    student.disconnectCount = 0;
+    student.lastDisconnectAt = null;
+    writeJson(path.join(student.dir, "answers.json"), {
+      student: publicStudent(student),
+      answers: {},
+      openQuestion: {}
+    });
+    writeStudentFiles(student);
+    for (const client of student.studentClients) {
+      if (client.readyState === WebSocket.OPEN) client.send(JSON.stringify({ type: "reset" }));
+    }
+  }
   broadcastExamState();
   broadcastAdmin();
   sendJson(res, { ok: true, exam: examState });
