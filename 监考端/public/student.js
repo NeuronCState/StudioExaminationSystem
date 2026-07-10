@@ -1,336 +1,47 @@
-const questions = [
-  {
-    id: "q1",
-    type: "常识题",
-    title: "硬件开发基础",
-    description: "请简要说明 GPIO 是什么，它通常可以用来做什么。",
-    answerType: "textarea",
-    rows: 7
-  },
-  {
-    id: "q2",
-    type: "常识题",
-    title: "软件开发基础",
-    description: "前端、后端、数据库分别主要负责什么？",
-    answerType: "textarea",
-    rows: 7
-  },
-  {
-    id: "q3",
-    type: "推理题",
-    title: "根据输出反推输入",
-    description: "下面代码输出为 21，请填写 x 的值。",
-    code: "int x = ?;\nint y = x * 2 + 5;\nprintf(\"%d\", y);",
-    answerType: "input"
-  },
-  {
-    id: "q4",
-    type: "推理题",
-    title: "阅读陌生伪代码",
-    description: "写出 mystery(5) 的结果，并说明你的推理过程。",
-    code: "fun mystery(n):\n  total = 0\n  for i from 1 to n:\n    if i % 2 == 1:\n      total = total + i\n  return total",
-    answerType: "textarea",
-    rows: 8
-  },
-  {
-    id: "q5",
-    type: "开放题",
-    title: "AI 网页游戏",
-    description: "先记录你准备让 AI 做什么游戏，以及你会如何描述需求。正式考题后续可以替换这里。",
-    answerType: "textarea",
-    rows: 10
-  }
-];
-
+let bank = null;
 let studentId = localStorage.getItem("exam.studentId") || "";
 let studentName = localStorage.getItem("exam.studentName") || "";
-let eventSource = null;
-let pingTimer = null;
-let autosaveTimer = null;
-let currentIndex = Number(localStorage.getItem("exam.currentIndex") || 0);
-let answers = loadLocalAnswers();
-let examStarted = false;
+let answers = loadJson("exam.answers", {});
+let phase = Number(localStorage.getItem("exam.phase") || 1);
+let activeModule = localStorage.getItem("exam.activeModule") || "hardware";
+let questionIndex = Number(localStorage.getItem("exam.questionIndex") || 0);
+let examStarted = false, eventSource, pingTimer, autosaveTimer, isSwitching = false;
 
-const loginPanel = document.querySelector("#loginPanel");
-const waitingPanel = document.querySelector("#waitingPanel");
-const submittedPanel = document.querySelector("#submittedPanel");
-const loginForm = document.querySelector("#loginForm");
-const examForm = document.querySelector("#examForm");
-const connectionBadge = document.querySelector("#connectionBadge");
-const saveStatus = document.querySelector("#saveStatus");
-const saveBtn = document.querySelector("#saveBtn");
-const prevBtn = document.querySelector("#prevBtn");
-const nextBtn = document.querySelector("#nextBtn");
-const submitBtn = document.querySelector("#submitBtn");
-const questionCounter = document.querySelector("#questionCounter");
-const questionType = document.querySelector("#questionType");
-const questionTitle = document.querySelector("#questionTitle");
-const questionDescription = document.querySelector("#questionDescription");
-const questionCode = document.querySelector("#questionCode");
-const answerMount = document.querySelector("#answerMount");
-const progressBar = document.querySelector("#progressBar");
-const progressText = document.querySelector("#progressText");
-const studentNameView = document.querySelector("#studentNameView");
-const waitStatus = document.querySelector("#waitStatus");
+const $ = (selector) => document.querySelector(selector);
+const panels = ["#loginPanel", "#waitingPanel", "#paperOnePanel", "#instructionPanel", "#questionPanel", "#submittedPanel"];
+const moduleInfo = { hardware: ["01", "硬件开发"], software: ["02", "软件开发"], ai: ["03", "人工智能"], c: ["04", "C语言测试"] };
 
-loginForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const formData = Object.fromEntries(new FormData(loginForm).entries());
-  const response = await fetch("/api/student/register", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(formData)
-  });
+$("#loginForm").addEventListener("submit", register);
+$("#submitPaperOne").addEventListener("click", () => openInstruction(2));
+$("#startPaperBtn").addEventListener("click", startPaper);
+$("#backToModules").addEventListener("click", () => { saveAnswers(); show("#paperOnePanel"); renderPaperOne(); });
+$("#prevBtn").addEventListener("click", () => move(-1));
+$("#nextBtn").addEventListener("click", () => move(1));
+$("#headerSubmit").addEventListener("click", submitCurrentPaper);
 
-  if (!response.ok) {
-    alert("登记失败，请检查姓名和联系电话。");
-    return;
-  }
+if (studentId) { hydrate(); connectEvents(); startPing(); } else render();
 
-  const data = await response.json();
-  studentId = data.studentId;
-  studentName = formData.nickname;
-  examStarted = Boolean(data.exam?.started);
-  localStorage.setItem("exam.studentId", studentId);
-  localStorage.setItem("exam.studentName", studentName);
-  connectEvents();
-  startPing();
-  renderAppState();
-});
-
-saveBtn.addEventListener("click", () => saveAnswers());
-prevBtn.addEventListener("click", () => moveQuestion(-1));
-nextBtn.addEventListener("click", () => moveQuestion(1));
-
-examForm.addEventListener("submit", async (event) => {
-  event.preventDefault();
-  persistCurrentAnswer();
-  if (!confirm("确认提交答卷？")) return;
-
-  const response = await fetch("/api/student/submit", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      studentId,
-      answers,
-      openQuestion: {},
-      files: []
-    })
-  });
-
-  if (!response.ok) {
-    alert("提交失败，请联系监考老师。");
-    return;
-  }
-
-  const data = await response.json();
-  localStorage.setItem("exam.submittedAt", data.submittedAt);
-  saveStatus.textContent = `已提交：${formatTime(data.submittedAt)}`;
-  showOnly(submittedPanel);
-});
-
-examForm.addEventListener("input", () => {
-  persistCurrentAnswer();
-  saveStatus.textContent = "有未保存修改";
-  scheduleAutosave();
-});
-
-if (studentId) {
-  studentNameView.textContent = studentName || "考生";
-  hydrateExamState();
-  connectEvents();
-  startPing();
-} else {
-  renderAppState();
-}
-
-async function hydrateExamState() {
-  try {
-    const response = await fetch("/api/exam/state");
-    if (response.ok) {
-      const data = await response.json();
-      examStarted = Boolean(data.exam?.started);
-    }
-  } finally {
-    renderAppState();
-  }
-}
-
-function renderAppState() {
-  if (!studentId) {
-    showOnly(loginPanel);
-    connectionBadge.textContent = "未登录";
-    connectionBadge.className = "badge";
-    return;
-  }
-
-  studentNameView.textContent = studentName || "考生";
-  if (!examStarted) {
-    showOnly(waitingPanel);
-    waitStatus.textContent = "等待开考";
-    return;
-  }
-
-  showOnly(examForm);
-  renderQuestion();
-  scheduleAutosave();
-}
-
-function renderQuestion() {
-  currentIndex = Math.max(0, Math.min(currentIndex, questions.length - 1));
-  localStorage.setItem("exam.currentIndex", String(currentIndex));
-  const question = questions[currentIndex];
-  const progress = Math.round(((currentIndex + 1) / questions.length) * 100);
-
-  questionCounter.textContent = `第 ${currentIndex + 1} / ${questions.length} 题`;
-  questionType.textContent = question.type;
-  questionTitle.textContent = question.title;
-  questionDescription.textContent = question.description;
-  progressBar.style.width = `${progress}%`;
-  progressText.textContent = `${progress}%`;
-
-  if (question.code) {
-    questionCode.classList.remove("hidden");
-    questionCode.querySelector("code").textContent = question.code;
-  } else {
-    questionCode.classList.add("hidden");
-    questionCode.querySelector("code").textContent = "";
-  }
-
-  if (question.answerType === "input") {
-    answerMount.innerHTML = `<input id="currentAnswer" class="answer-control" placeholder="填写答案">`;
-  } else {
-    answerMount.innerHTML = `<textarea id="currentAnswer" class="answer-control" rows="${question.rows || 7}" placeholder="在这里作答"></textarea>`;
-  }
-  document.querySelector("#currentAnswer").value = answers[question.id] || "";
-
-  prevBtn.disabled = currentIndex === 0;
-  nextBtn.classList.toggle("hidden", currentIndex === questions.length - 1);
-  submitBtn.classList.toggle("hidden", currentIndex !== questions.length - 1);
-}
-
-function moveQuestion(step) {
-  persistCurrentAnswer();
-  currentIndex += step;
-  renderQuestion();
-  saveAnswers();
-}
-
-function persistCurrentAnswer() {
-  const question = questions[currentIndex];
-  const control = document.querySelector("#currentAnswer");
-  if (!question || !control) return;
-  answers[question.id] = control.value;
-  localStorage.setItem("exam.answers", JSON.stringify(answers));
-}
-
-function showOnly(panel) {
-  loginPanel.classList.add("hidden");
-  waitingPanel.classList.add("hidden");
-  examForm.classList.add("hidden");
-  submittedPanel.classList.add("hidden");
-  panel.classList.remove("hidden");
-}
-
-function connectEvents() {
-  if (!studentId) return;
-  if (eventSource) eventSource.close();
-  eventSource = new EventSource(`/api/student/events?studentId=${encodeURIComponent(studentId)}`);
-  connectionBadge.textContent = "在线";
-  connectionBadge.className = "badge ok";
-
-  eventSource.onerror = () => {
-    connectionBadge.textContent = "连接中断，正在重连";
-    connectionBadge.className = "badge danger";
-  };
-
-  eventSource.addEventListener("student", () => {
-    connectionBadge.textContent = "在线";
-    connectionBadge.className = "badge ok";
-  });
-
-  eventSource.addEventListener("exam_state", (event) => {
-    const data = JSON.parse(event.data);
-    const nextStarted = Boolean(data.exam?.started);
-    if (nextStarted !== examStarted) {
-      examStarted = nextStarted;
-      renderAppState();
-    }
-  });
-}
-
-function startPing() {
-  clearInterval(pingTimer);
-  pingTimer = setInterval(async () => {
-    if (!studentId) return;
-    try {
-      const response = await fetch("/api/student/ping", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ studentId })
-      });
-      if (response.status === 404) {
-        resetLogin("登录已失效，请重新登记。");
-      }
-    } catch {
-      connectionBadge.textContent = "连接中断，正在重连";
-      connectionBadge.className = "badge danger";
-    }
-  }, 5000);
-}
-
-function scheduleAutosave() {
-  clearTimeout(autosaveTimer);
-  autosaveTimer = setTimeout(saveAnswers, 2500);
-}
-
-async function saveAnswers() {
-  if (!studentId || !examStarted) return;
-  persistCurrentAnswer();
-  try {
-    const response = await fetch("/api/student/save", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        studentId,
-        answers,
-        openQuestion: {}
-      })
-    });
-    if (response.status === 404) {
-      resetLogin("登录已失效，请重新登记。");
-      return;
-    }
-    if (!response.ok) throw new Error("save failed");
-    const data = await response.json();
-    saveStatus.textContent = `已保存：${formatTime(data.savedAt)}`;
-  } catch {
-    saveStatus.textContent = "保存失败，等待重试";
-  }
-}
-
-function resetLogin(message) {
-  localStorage.removeItem("exam.studentId");
-  localStorage.removeItem("exam.studentName");
-  localStorage.removeItem("exam.currentIndex");
-  studentId = "";
-  studentName = "";
-  if (eventSource) eventSource.close();
-  clearInterval(pingTimer);
-  clearTimeout(autosaveTimer);
-  renderAppState();
-  if (message) alert(message);
-}
-
-function loadLocalAnswers() {
-  try {
-    return JSON.parse(localStorage.getItem("exam.answers") || "{}");
-  } catch {
-    return {};
-  }
-}
-
-function formatTime(value) {
-  if (!value) return "";
-  return new Date(value).toLocaleString("zh-CN", { hour12: false });
-}
+async function register(event) { event.preventDefault(); const form = Object.fromEntries(new FormData(event.currentTarget)); const res = await fetch("/api/student/register", {method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(form)}); if (!res.ok) return toast("请填写姓名和联系电话"); const data = await res.json(); studentId=data.studentId; studentName=form.nickname; examStarted=Boolean(data.exam?.started); localStorage.setItem("exam.studentId", studentId); localStorage.setItem("exam.studentName", studentName); connectEvents(); startPing(); await hydrate(); }
+async function hydrate() { try { const [state, questions] = await Promise.all([fetch("/api/exam/state"), fetch("/api/question-bank")]); if (state.ok) examStarted=Boolean((await state.json()).exam?.started); if (questions.ok) bank=parseBank((await questions.json()).markdown); } finally { render(); } }
+async function ensureBank() { if (bank) return true; const res=await fetch("/api/question-bank"); if (!res.ok) return false; bank=parseBank((await res.json()).markdown); return true; }
+function render() { renderStepper(); if (!studentId) return show("#loginPanel"); if (!examStarted) { $("#studentNameView").textContent=studentName||"考生"; return show("#waitingPanel"); } if (!bank) return; if (localStorage.getItem("exam.submittedAt")) return show("#submittedPanel"); if (phase===1) { show("#paperOnePanel"); renderPaperOne(); } else if (phase===2 || phase===3) openInstruction(phase); }
+function show(id) { panels.forEach((panel)=>$(panel).classList.toggle("hidden",panel!==id)); document.body.classList.toggle("question-mode",id==="#questionPanel"); }
+function renderStepper() { const names=["第一卷","第二卷","第三卷"]; $("#paperStepper").innerHTML=names.map((name,i)=>`<span class="paper-step ${i+1===phase?"active":""}"><i>${i+1}</i>${name}</span>`).join(""); }
+function renderPaperOne() { const grid=$("#moduleGrid"); grid.innerHTML=Object.entries(moduleInfo).map(([key,[number,name]])=>{const list=bank.paper1[key]||[];const done=list.filter((q)=>hasAnswer(q.id)).length;return `<button class="module-tile" data-module="${key}" type="button"><span class="tile-number">${number}</span><strong>${name}</strong><div class="tile-bottom"><span class="tile-progress">${done}/${list.length} 题<div class="mini-track"><i style="width:${list.length?done/list.length*100:0}%"></i></div></span><span class="tile-enter">→</span></div></button>`;}).join(""); grid.querySelectorAll("button").forEach((button)=>button.addEventListener("click",()=>{activeModule=button.dataset.module;questionIndex=0;localStorage.setItem("exam.activeModule",activeModule);openQuestions();})); const all=Object.values(bank.paper1).flat(); const done=all.filter((q)=>hasAnswer(q.id)).length; $("#paperOneProgress").innerHTML=`<span>总进度 ${done}/${all.length} 题</span><div class="mini-track"><i style="width:${done/all.length*100}%"></i></div>`; }
+function openInstruction(nextPhase) { phase=nextPhase; localStorage.setItem("exam.phase",phase); renderStepper(); show("#instructionPanel"); const isTwo=phase===2; $("#instructionNumber").textContent=isTwo?"02":"03"; $("#instructionKicker").textContent=isTwo?"第二卷 · 陌生代码推理":"第三卷 · 用 AI 做一个小游戏"; $("#instructionTitle").textContent=isTwo?"先看要求，\n再开始推理。":"把一个模糊想法，\n推到能玩。"; $("#instructionBody").textContent=isTwo?"本卷共 20 题。语言不限，关键是看懂逻辑、推出结果。":"任选一个小游戏，用 AI 工具完成可运行的单文件网页，并记录你的工作过程。"; const rules=isTwo?["共 18 道选择题、2 道填空题","每题 5 分；可随时保存进度","右上角可随时提交本卷"]:["从 5 个小游戏中任选一个完成","提交最终代码、提示词记录与反思","右上角可随时提交本卷"]; $("#instructionRules").innerHTML=rules.map((rule)=>`<div>${rule}</div>`).join(""); }
+async function startPaper(){ if(!await ensureBank()) return toast("题库加载失败"); questionIndex=0; localStorage.setItem("exam.questionIndex","0"); openQuestions(); }
+function currentList(){ if(phase===1) return bank.paper1[activeModule]||[]; return phase===2?bank.paper2:bank.paper3; }
+function openQuestions(){ const list=currentList(); if(!list.length) return toast("此部分暂无题目"); questionIndex=Math.max(0,Math.min(questionIndex,list.length-1)); show("#questionPanel"); renderQuestion(); }
+function renderQuestion(){ const list=currentList(), q=list[questionIndex]; renderStepper(); $("#backToModules").classList.toggle("hidden",phase!==1); $("#questionPaperLabel").textContent=phase===1?`第一卷 · ${moduleInfo[activeModule][1]}`:phase===2?"第二卷 · 代码推理":"第三卷 · 开放题"; $("#questionCounter").textContent=`${String(questionIndex+1).padStart(2,"0")} / ${String(list.length).padStart(2,"0")}`; $("#questionType").textContent=q.type; $("#questionTitle").textContent=q.title; $("#questionDescription").textContent=q.description||""; const code=$("#questionCode"); code.classList.toggle("hidden",!q.code); code.querySelector("code").textContent=q.code||""; $("#questionProgress").innerHTML=list.map((item,i)=>`<button class="progress-segment ${i===questionIndex?"current":""} ${hasAnswer(item.id)?"answered":""}" type="button" aria-label="切换到第 ${i+1} 题">${i+1}</button>`).join(""); $("#questionProgress").querySelectorAll("button").forEach((button,i)=>button.addEventListener("click",()=>switchQuestion(i))); $("#questionDots").innerHTML=list.map((item,i)=>`<i class="question-dot ${i===questionIndex?"current":""} ${hasAnswer(item.id)?"answered":""}></i>`).join(""); const mount=$("#answerMount"); if(q.choices?.length){mount.innerHTML=`<div class="choice-list">${q.choices.map((choice)=>`<button type="button" class="choice-option ${answers[q.id]===choice.key?"selected":""}" data-value="${choice.key}"><span class="choice-key">${choice.key}</span><span>${choice.text}</span></button>`).join("")}</div>`;mount.querySelectorAll("button").forEach((button)=>button.addEventListener("click",()=>{answers[q.id]=button.dataset.value;persist();renderQuestion();scheduleSave();}));}else{mount.innerHTML=`<textarea id="textAnswer" class="answer-textarea" placeholder="在这里作答…">${escapeHtml(answers[q.id]||"")}</textarea>`;$("#textAnswer").addEventListener("input",(e)=>{answers[q.id]=e.target.value;persist();scheduleSave();});} $("#prevBtn").disabled=questionIndex===0; $("#nextBtn").classList.toggle("hidden",questionIndex===list.length-1); $("#headerSubmit").classList.toggle("hidden",phase===1); $("#headerSubmit").textContent=phase===3?"提交全部答卷":"提交本卷"; }
+function move(step){switchQuestion(Math.max(0,Math.min(questionIndex+step,currentList().length-1)));}
+function switchQuestion(nextIndex){if(isSwitching||nextIndex===questionIndex)return;isSwitching=true;const direction=nextIndex>questionIndex?"forward":"backward";const sheet=$("#questionSheet");sheet.classList.add(`slide-out-${direction}`);setTimeout(()=>{questionIndex=nextIndex;localStorage.setItem("exam.questionIndex",questionIndex);renderQuestion();const nextSheet=$("#questionSheet");nextSheet.classList.add(`slide-in-${direction}`);requestAnimationFrame(()=>nextSheet.classList.add("is-moving"));setTimeout(()=>{nextSheet.classList.remove(`slide-in-${direction}`,"is-moving");isSwitching=false},280);saveAnswers();},180);}
+function submitCurrentPaper(){const label=phase===1?"第一卷":phase===2?"第二卷":"全部答卷";if(!confirm(`确认提交${label}？`))return;if(phase<3){saveAnswers();openInstruction(phase+1);}else submitAll();}
+async function submitAll(){await saveAnswers();const res=await fetch("/api/student/submit",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({studentId,answers,openQuestion:{phase,activeModule,questionIndex},files:[]})});if(!res.ok)return toast("提交失败，请联系监考老师");const data=await res.json();localStorage.setItem("exam.submittedAt",data.submittedAt);show("#submittedPanel");toast("答卷已上传至监考端");}
+function scheduleSave(){clearTimeout(autosaveTimer);$("#saveStatus").textContent="正在保存";autosaveTimer=setTimeout(saveAnswers,700)}
+async function saveAnswers(){if(!studentId||!examStarted)return;persist();try{const res=await fetch("/api/student/save",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({studentId,answers,openQuestion:{phase,activeModule,questionIndex}})});if(res.ok){const data=await res.json();$("#saveStatus").textContent=`已保存 ${new Date(data.savedAt).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})}`}}catch{$("#saveStatus").textContent="保存失败，将重试"}}
+function connectEvents(){if(!studentId)return;if(eventSource)eventSource.close();eventSource=new EventSource(`/api/student/events?studentId=${encodeURIComponent(studentId)}`);eventSource.addEventListener("student",()=>badge("在线"));eventSource.addEventListener("exam_state",(event)=>{const started=Boolean(JSON.parse(event.data).exam?.started);if(started!==examStarted){examStarted=started;hydrate();}});eventSource.onerror=()=>badge("连接中断");}
+function startPing(){clearInterval(pingTimer);pingTimer=setInterval(()=>fetch("/api/student/ping",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({studentId})}).catch(()=>badge("连接中断")),5000)}
+function badge(text){const el=$("#connectionBadge");el.textContent=text;el.classList.toggle("online",text==="在线")}
+function persist(){localStorage.setItem("exam.answers",JSON.stringify(answers))}function hasAnswer(id){return Boolean(String(answers[id]||"").trim())}function loadJson(key,fallback){try{return JSON.parse(localStorage.getItem(key)||JSON.stringify(fallback))}catch{return fallback}}function toast(message){const el=$("#toast");el.textContent=message;el.classList.add("show");setTimeout(()=>el.classList.remove("show"),2400)}function escapeHtml(value){return String(value).replace(/[&<>"']/g,(c)=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[c]))}
+function parseBank(markdown){const firstStart=markdown.indexOf("# 第一卷"), secondStart=markdown.indexOf("> **考试时间**：30 分钟",markdown.indexOf("**90.**",firstStart)), thirdStart=markdown.indexOf("# 第三卷");const first=markdown.slice(firstStart,secondStart),second=markdown.slice(secondStart,thirdStart),third=markdown.slice(thirdStart);return{paper1:{hardware:parseQuestions(section(first,"## 第一部分：硬件开发","## 第二部分：软件开发"),"hardware"),software:parseQuestions(section(first,"## 第二部分：软件开发","## 第三部分：人工智能"),"software"),ai:parseQuestions(section(first,"## 第三部分：人工智能","## 第四部分：C 语言基础"),"ai"),c:parseQuestions(section(first,"## 第四部分：C 语言基础"),"c")},paper2:parseQuestions(second,"p2"),paper3:parseOpenPaper(third)}}
+function section(text,start,end){const from=text.indexOf(start);if(from<0)return"";const to=end?text.indexOf(end,from+start.length):-1;return text.slice(from,to<0?undefined:to)}function parseQuestions(text,group){const results=[];const parse=(re)=>{let m;while((m=re.exec(text))){const raw=m[2].trim(),choices=[...raw.matchAll(/^- ([A-D])\.\s+(.+)$/gm)].map((x)=>({key:x[1],text:strip(x[2])}));const judgment=[...raw.matchAll(/^- (正确|错误)$/gm)].map((x)=>({key:x[1],text:x[1]}));const code=(raw.match(/```(?:\w+)?\n([\s\S]*?)```/)||[])[1]||"";let description=raw.replace(/```[\s\S]*?```/g,"").replace(/^- [A-D]\. .+$/gm,"").replace(/^- (正确|错误)$/gm,"").trim();results.push({id:`${group}-${m[1]}`,type:choices.length?"选择题":judgment.length?"判断题":"作答题",title:`第 ${m[1]} 题`,description:strip(description),code,choices:choices.length?choices:judgment});}};parse(/\*\*(\d+)\.\*\*\s*([\s\S]*?)(?=\n\*\*\d+\.\*\*|\n### |\n## |\n# |$)/g);if(!results.length)parse(/### 题目 (\d+)[^\n]*\n([\s\S]*?)(?=\n### 题目 |\n## |\n# |$)/g);return results}function parseOpenPaper(text){const choices=[...text.matchAll(/\| ([A-E]) \| (.+?) \|/g)].map((m)=>({key:m[1],text:strip(m[2])}));return[{id:"p3-game",type:"实践任务",title:"选择一个小游戏并完成",description:"从下列题目中任选一个，使用 AI 工具完成可运行的网页小游戏。请在作答区说明你的选择、主要提示词与最终代码提交方式。",choices},{id:"p3-reflection",type:"反思",title:"记录你的工作过程",description:"请写下你如何引导 AI、自己修改了哪些地方，以及约 200 字反思。",choices:[]}]}function strip(text){return text.replace(/\*\*/g,"").replace(/`/g,"").replace(/\n{3,}/g,"\n\n").trim()}

@@ -47,6 +47,10 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, { exam: examState });
     }
 
+    if (req.method === "GET" && url.pathname === "/api/question-bank") {
+      return sendJson(res, { markdown: fs.readFileSync(path.join(__dirname, "..", "考题内容", "工作室入学考试-学生版.md"), "utf8") });
+    }
+
     if (req.method === "GET" && url.pathname.startsWith("/api/admin/student/")) {
       const id = decodeURIComponent(url.pathname.replace("/api/admin/student/", ""));
       return handleAdminStudent(res, id);
