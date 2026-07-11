@@ -5,7 +5,11 @@
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
-    "dev": "node --watch server.js"
+    "dev": "node --watch server.js",
+    "test": "node --test --test-concurrency=1 tests/*.test.js",
+    "test:release": "node --test --test-concurrency=1 tests/release.test.js",
+    "test:e2e": "playwright test",
+    "format:check": "prettier --check server.js question-bank.js public tests playwright.config.js package.json"
   },
   "dependencies": {
     "better-sqlite3": "^12.11.1",
@@ -13,5 +17,9 @@
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.61.1",
+    "prettier": "^3.9.5"
   }
 }

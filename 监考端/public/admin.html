@@ -1,21 +1,401 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>301 工作室招生考试 · 监考端</title>
-  <link rel="stylesheet" href="/styles.css">
-  <link rel="stylesheet" href="/admin.css">
-  <link rel="stylesheet" href="/review.css">
-  <style>.admin-login{position:fixed;inset:0;z-index:10;display:grid;place-items:center;background:#fafaf8}.admin-login-card{width:min(360px,calc(100% - 40px));padding:32px;border:1px solid #dededb;border-radius:24px;background:#fff;box-shadow:0 14px 42px rgba(0,0,0,.08)}.admin-login-card h1{margin:8px 0;font-size:28px}.admin-login-card p{color:#777;font-size:13px}.admin-login-card form{display:grid;gap:10px;margin-top:24px}.admin-login-card label{font-size:12px;color:#555}.admin-login-card input{padding:13px;border:1px solid #dededb;border-radius:10px;font:inherit}.admin-login-card .admin-primary{justify-content:center;margin-top:8px}.admin-login-card small{min-height:16px;color:#b44;font-size:12px}</style>
-</head>
-<body class="admin-page">
-  <section id="adminLogin" class="admin-login"><div class="admin-login-card"><span class="admin-overline">INVIGILATOR ACCESS</span><h1>进入监考端</h1><p>请输入监考端密码后继续。</p><form id="adminLoginForm"><label for="adminPassword">访问密码</label><input id="adminPassword" type="password" autocomplete="current-password" required autofocus><button type="submit" class="admin-primary">进入管理台 <span>→</span></button><small id="adminLoginError" role="alert"></small></form></div></section>
-  <main class="admin-console">
-    <header class="admin-header"><div class="admin-brand"><span class="brand-mark">301</span><div><span class="admin-overline">STUDIO ENTRANCE EXAM · INVIGILATOR</span><h1>工作室招生考试 · 监考端</h1></div></div><div class="admin-header-actions"><span id="serverStatus" class="admin-connection">连接中</span><span id="studentCount" class="admin-people">0 人</span><button id="reviewEntryBtn" class="admin-secondary" type="button">审阅第三卷 <span>→</span></button><a class="admin-primary question-bank-entry" href="/admin/questions">进入题库管理 <span>→</span></a><button id="refreshBtn" class="admin-icon-button" type="button" aria-label="刷新">↻</button></div></header>
-    <section class="exam-control-row"><div class="exam-control-copy"><span class="admin-overline">LIVE SESSION</span><h2 id="examStateTitle">等待开考</h2><p id="examStateText">考生登记后会停留在候考室。</p></div><div class="exam-control-actions"><button id="resetExamBtn" type="button" class="admin-secondary">重置考试</button><button id="startExamBtn" type="button" class="admin-primary">开始考试 <span>→</span></button></div></section>
-    <section class="admin-metrics"><div class="admin-metric"><span>在线</span><strong id="onlineCount">0</strong><small>CONNECTED</small></div><div class="admin-metric"><span>异常</span><strong id="alertCount">0</strong><small>ATTENTION</small></div><div class="admin-metric"><span>已提交</span><strong id="submittedCount">0</strong><small>SUBMITTED</small></div><div class="admin-metric"><span>总人数</span><strong id="totalCount">0</strong><small>REGISTERED</small></div></section>
-    <section class="admin-workspace"><section class="roster-panel"><div class="roster-heading"><div><span class="admin-overline">CANDIDATE ROSTER</span><h2>考生状态</h2></div><div class="roster-refresh"><div id="refreshProgress" class="refresh-progress" role="progressbar" aria-label="距离下次排名刷新" aria-valuemin="0" aria-valuemax="4" aria-valuenow="0"><svg viewBox="0 0 36 36" aria-hidden="true"><circle class="refresh-progress-track" cx="18" cy="18" r="15.5"></circle><circle id="refreshProgressCircle" class="refresh-progress-value" cx="18" cy="18" r="15.5"></circle></svg><span id="refreshProgressText">4s</span></div><span id="lastUpdated" class="last-updated">等待同步</span></div></div><div class="roster-table-wrap"><table class="roster-table"><thead><tr><th>考生信息</th><th>状态</th><th>答题进度</th><th>当前分数</th><th>异常</th></tr></thead><tbody id="studentsBody"><tr><td colspan="5" class="roster-empty">暂无考生</td></tr></tbody></table></div></section><aside class="candidate-panel"><div class="candidate-panel-top"><span class="admin-overline">SELECTED CANDIDATE</span><span class="live-dot"></span></div><div id="detailEmpty" class="detail-empty"><span class="detail-mark">＋</span><h3>选择一名考生</h3><p>点击左侧列表，查看连接记录与答题详情。</p></div><div id="detailContent" class="hidden"><div class="detail-identity"><div class="avatar" id="detailAvatar">—</div><div><h3 id="detailName">—</h3><p id="detailMeta">—</p></div></div><div id="detailStatus" class="detail-status"></div><div class="detail-section"><div class="detail-section-heading"><span>答题进度</span><strong id="detailProgressText">0 / 0</strong></div><div class="detail-track"><i id="detailProgressBar"></i></div><div class="paper-breakdown"><span>第一卷 <b id="detailPaperOne">—</b></span><span>第二卷 <b id="detailPaperTwo">—</b></span><span>第三卷 <b id="detailPaperThree">—</b></span></div></div><div class="detail-section"><div class="detail-section-heading"><span>连接记录</span><button id="detailRawBtn" type="button" class="text-button">查看答卷 JSON</button></div><div id="detailTimeline" class="detail-timeline"></div></div><pre id="detailRaw" class="detail-raw hidden"></pre></div></aside></section>
-    <section id="reviewWorkspace" class="review-workspace hidden"><div class="review-workspace-bar"><div><span class="admin-overline">PART III REVIEW</span><h2>第三卷 · 作答审阅</h2></div><button id="closeReviewBtn" class="review-secondary" type="button">返回监考台</button></div><div class="review-layout"><aside class="review-queue"><div class="review-queue-head"><div><span class="admin-overline">SUBMISSIONS</span><h2>提交队列</h2></div><button id="queueRefresh" class="review-icon-button" type="button" aria-label="刷新队列">↻</button></div><div class="review-filter"><label>排序<select id="queueSort"><option value="submitted">按提交时间</option><option value="name">按姓名</option><option value="review">按审阅状态</option></select></label></div><div id="candidateQueue" class="candidate-queue"></div></aside><section class="review-stage"><div class="stage-head"><div><span id="stageKicker" class="admin-overline">SELECTED SUBMISSION</span><h2 id="stageTitle">选择一份答卷开始审阅</h2></div><div class="stage-actions"><button id="prevCandidate" class="review-secondary" type="button">上一份</button><button id="nextCandidate" class="review-secondary" type="button">下一份</button></div></div><div id="stageEmpty" class="stage-empty"><div class="stage-empty-mark">＋</div><h3>从左侧选择一份第三卷答卷</h3><p>审阅台会在隔离环境中打开考生提交的 HTML，并同时保留文字作答。</p></div><div id="stageContent" class="stage-content hidden"><div class="preview-toolbar"><div class="preview-file"><span class="file-type">HTML</span><div><strong id="previewFileName">—</strong><small id="previewFileMeta">—</small></div></div><span class="sandbox-note">脚本已隔离</span><button id="openPreview" class="text-button" type="button">新窗口打开</button></div><div class="preview-frame-wrap"><iframe id="submissionPreview" title="考生 HTML 作答预览" sandbox="allow-same-origin"></iframe><div id="previewEmpty" class="preview-empty hidden"><strong>未找到 HTML 文件</strong><span>该考生只提交了文字作答。</span></div></div><div class="answer-tabs"><button class="answer-tab active" data-tab="html" type="button">HTML 预览</button><button class="answer-tab" data-tab="text" type="button">文字作答</button></div><article id="textAnswerPanel" class="text-answer-panel hidden"><span class="admin-overline">PART III TEXT ANSWER</span><p id="textAnswer">该考生没有填写文字作答。</p></article></div></section><aside class="review-rail"><div class="rail-head"><span class="admin-overline">CANDIDATE INFO</span><span id="candidatePosition" class="rail-position">—</span></div><div class="candidate-identity"><div id="candidateAvatar" class="candidate-avatar">—</div><div><h2 id="candidateName">—</h2><p id="candidateMeta">—</p></div></div><div class="rail-section submission-meta"><div><span>提交时间</span><strong id="submittedAt">—</strong></div><div><span>提交文件</span><strong id="submittedFiles">—</strong></div></div><div class="rail-section"><div class="rail-section-title"><span>审阅状态</span><span id="reviewStateLabel" class="review-state-label">未审阅</span></div><select id="reviewStatus" class="review-select"><option value="unreviewed">未审阅</option><option value="reviewed">已审阅</option><option value="needs_attention">需复核</option></select><label class="note-label" for="reviewNote">监考备注 <small>选填</small></label><textarea id="reviewNote" maxlength="500" placeholder="记录需要复核的内容…"></textarea><div class="note-counter"><span>仅监考端可见</span><span id="noteCount">0 / 500</span></div><button id="saveReview" class="review-primary" type="button">标记已审阅 <span>→</span></button><small id="saveReviewStatus" class="save-review-status"></small></div></aside></div></section>
-  </main><section id="questionEmbed" class="question-embed hidden" aria-label="题库管理"><iframe id="questionFrame" title="题库管理"></iframe></section><script src="/admin.js"></script><script src="/review.js"></script>
-</body></html>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>301 工作室招生考试 · 监考端</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/admin.css" />
+    <link rel="stylesheet" href="/review.css" />
+    <style>
+      .admin-login {
+        position: fixed;
+        inset: 0;
+        z-index: 10;
+        display: grid;
+        place-items: center;
+        background: #fafaf8;
+      }
+      .admin-login-card {
+        width: min(360px, calc(100% - 40px));
+        padding: 32px;
+        border: 1px solid #dededb;
+        border-radius: 24px;
+        background: #fff;
+        box-shadow: 0 14px 42px rgba(0, 0, 0, 0.08);
+      }
+      .admin-login-card h1 {
+        margin: 8px 0;
+        font-size: 28px;
+      }
+      .admin-login-card p {
+        color: #777;
+        font-size: 13px;
+      }
+      .admin-login-card form {
+        display: grid;
+        gap: 10px;
+        margin-top: 24px;
+      }
+      .admin-login-card label {
+        font-size: 12px;
+        color: #555;
+      }
+      .admin-login-card input {
+        padding: 13px;
+        border: 1px solid #dededb;
+        border-radius: 10px;
+        font: inherit;
+      }
+      .admin-login-card .admin-primary {
+        justify-content: center;
+        margin-top: 8px;
+      }
+      .admin-login-card small {
+        min-height: 16px;
+        color: #b44;
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body class="admin-page">
+    <section id="adminLogin" class="admin-login">
+      <div class="admin-login-card">
+        <span class="admin-overline">INVIGILATOR ACCESS</span>
+        <h1>进入监考端</h1>
+        <p>请输入监考端密码后继续。</p>
+        <form id="adminLoginForm">
+          <label for="adminPassword">访问密码</label
+          ><input
+            id="adminPassword"
+            type="password"
+            autocomplete="current-password"
+            required
+            autofocus
+          /><button type="submit" class="admin-primary">
+            进入管理台 <span>→</span></button
+          ><small id="adminLoginError" role="alert"></small>
+        </form>
+      </div>
+    </section>
+    <main class="admin-console">
+      <header class="admin-header">
+        <div class="admin-brand">
+          <span class="brand-mark">301</span>
+          <div>
+            <span class="admin-overline"
+              >STUDIO ENTRANCE EXAM · INVIGILATOR</span
+            >
+            <h1>工作室招生考试 · 监考端</h1>
+          </div>
+        </div>
+        <div class="admin-header-actions">
+          <span id="serverStatus" class="admin-connection">连接中</span
+          ><span id="studentCount" class="admin-people">0 人</span
+          ><button id="reviewEntryBtn" class="admin-secondary" type="button">
+            审阅第三卷 <span>→</span></button
+          ><a class="admin-primary question-bank-entry" href="/admin/questions"
+            >进入题库管理 <span>→</span></a
+          ><button
+            id="refreshBtn"
+            class="admin-icon-button"
+            type="button"
+            aria-label="刷新"
+          >
+            ↻
+          </button>
+        </div>
+      </header>
+      <section class="exam-control-row">
+        <div class="exam-control-copy">
+          <span class="admin-overline">LIVE SESSION</span>
+          <h2 id="examStateTitle">等待开考</h2>
+          <p id="examStateText">考生登记后会停留在候考室。</p>
+        </div>
+        <div class="exam-control-actions">
+          <button id="exportResultsBtn" type="button" class="admin-secondary">
+            导出成绩</button
+          ><button id="resetExamBtn" type="button" class="admin-secondary">
+            重置考试</button
+          ><button id="startExamBtn" type="button" class="admin-primary">
+            开始考试 <span>→</span>
+          </button>
+        </div>
+      </section>
+      <section class="admin-metrics">
+        <div class="admin-metric">
+          <span>在线</span><strong id="onlineCount">0</strong
+          ><small>CONNECTED</small>
+        </div>
+        <div class="admin-metric">
+          <span>异常</span><strong id="alertCount">0</strong
+          ><small>ATTENTION</small>
+        </div>
+        <div class="admin-metric">
+          <span>已提交</span><strong id="submittedCount">0</strong
+          ><small>SUBMITTED</small>
+        </div>
+        <div class="admin-metric">
+          <span>总人数</span><strong id="totalCount">0</strong
+          ><small>REGISTERED</small>
+        </div>
+      </section>
+      <section class="admin-workspace">
+        <section class="roster-panel">
+          <div class="roster-heading">
+            <div>
+              <span class="admin-overline">CANDIDATE ROSTER</span>
+              <h2>考生状态</h2>
+            </div>
+            <div class="roster-refresh">
+              <div
+                id="refreshProgress"
+                class="refresh-progress"
+                role="progressbar"
+                aria-label="距离下次排名刷新"
+                aria-valuemin="0"
+                aria-valuemax="4"
+                aria-valuenow="0"
+              >
+                <svg viewBox="0 0 36 36" aria-hidden="true">
+                  <circle
+                    class="refresh-progress-track"
+                    cx="18"
+                    cy="18"
+                    r="15.5"
+                  ></circle>
+                  <circle
+                    id="refreshProgressCircle"
+                    class="refresh-progress-value"
+                    cx="18"
+                    cy="18"
+                    r="15.5"
+                  ></circle></svg
+                ><span id="refreshProgressText">4s</span>
+              </div>
+              <span id="lastUpdated" class="last-updated">等待同步</span>
+            </div>
+          </div>
+          <div class="roster-table-wrap">
+            <table class="roster-table">
+              <thead>
+                <tr>
+                  <th>考生信息</th>
+                  <th>状态</th>
+                  <th>答题进度</th>
+                  <th>总分（含附加）</th>
+                  <th>异常</th>
+                </tr>
+              </thead>
+              <tbody id="studentsBody">
+                <tr>
+                  <td colspan="5" class="roster-empty">暂无考生</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+        <aside class="candidate-panel">
+          <div class="candidate-panel-top">
+            <span class="admin-overline">SELECTED CANDIDATE</span
+            ><span class="live-dot"></span>
+          </div>
+          <div id="detailEmpty" class="detail-empty">
+            <span class="detail-mark">＋</span>
+            <h3>选择一名考生</h3>
+            <p>点击左侧列表，查看连接记录与答题详情。</p>
+          </div>
+          <div id="detailContent" class="hidden">
+            <div class="detail-identity">
+              <div class="avatar" id="detailAvatar">—</div>
+              <div>
+                <h3 id="detailName">—</h3>
+                <p id="detailMeta">—</p>
+              </div>
+            </div>
+            <div id="detailStatus" class="detail-status"></div>
+            <div class="detail-section">
+              <div class="detail-section-heading">
+                <span>答题进度</span
+                ><strong id="detailProgressText">0 / 0</strong>
+              </div>
+              <div class="detail-track"><i id="detailProgressBar"></i></div>
+              <div class="paper-breakdown">
+                <span>第一卷 <b id="detailPaperOne">—</b></span
+                ><span>第二卷 <b id="detailPaperTwo">—</b></span
+                ><span>第三卷 <b id="detailPaperThree">—</b></span>
+              </div>
+            </div>
+            <div class="detail-section">
+              <div class="detail-section-heading">
+                <span>连接记录</span
+                ><button id="detailRawBtn" type="button" class="text-button">
+                  查看答卷 JSON
+                </button>
+              </div>
+              <div id="detailTimeline" class="detail-timeline"></div>
+            </div>
+            <pre id="detailRaw" class="detail-raw hidden"></pre>
+          </div>
+        </aside>
+      </section>
+      <section id="reviewWorkspace" class="review-workspace hidden">
+        <div class="review-workspace-bar">
+          <div>
+            <span class="admin-overline">PART III REVIEW</span>
+            <h2>第三卷 · 作答审阅</h2>
+          </div>
+          <button id="closeReviewBtn" class="review-secondary" type="button">
+            返回监考台
+          </button>
+        </div>
+        <div class="review-layout">
+          <aside class="review-queue">
+            <div class="review-queue-head">
+              <div>
+                <span class="admin-overline">SUBMISSIONS</span>
+                <h2>提交队列</h2>
+              </div>
+              <button
+                id="queueRefresh"
+                class="review-icon-button"
+                type="button"
+                aria-label="刷新队列"
+              >
+                ↻
+              </button>
+            </div>
+            <div class="review-filter">
+              <label
+                >排序<select id="queueSort">
+                  <option value="submitted">按提交时间</option>
+                  <option value="name">按姓名</option>
+                  <option value="review">按第三卷分数</option>
+                </select></label
+              >
+            </div>
+            <div id="candidateQueue" class="candidate-queue"></div>
+          </aside>
+          <section class="review-stage">
+            <div class="stage-head">
+              <div>
+                <span id="stageKicker" class="admin-overline"
+                  >SELECTED SUBMISSION</span
+                >
+                <h2 id="stageTitle">选择一份答卷开始审阅</h2>
+              </div>
+              <div class="stage-actions">
+                <button
+                  id="prevCandidate"
+                  class="review-secondary"
+                  type="button"
+                >
+                  上一份</button
+                ><button
+                  id="nextCandidate"
+                  class="review-secondary"
+                  type="button"
+                >
+                  下一份
+                </button>
+              </div>
+            </div>
+            <div id="stageEmpty" class="stage-empty">
+              <div class="stage-empty-mark">＋</div>
+              <h3>从左侧选择一份第三卷答卷</h3>
+              <p>
+                审阅台会在隔离环境中打开考生提交的 HTML，并同时保留文字作答。
+              </p>
+            </div>
+            <div id="stageContent" class="stage-content hidden">
+              <div class="preview-toolbar">
+                <div class="preview-file">
+                  <span class="file-type">HTML</span>
+                  <div>
+                    <strong id="previewFileName">—</strong
+                    ><small id="previewFileMeta">—</small>
+                  </div>
+                </div>
+                <span class="sandbox-note">脚本已隔离</span
+                ><button id="openPreview" class="text-button" type="button">
+                  新窗口打开
+                </button>
+              </div>
+              <div class="preview-frame-wrap">
+                <iframe
+                  id="submissionPreview"
+                  title="考生 HTML 作答预览"
+                  sandbox=""
+                  referrerpolicy="no-referrer"
+                ></iframe>
+                <div id="previewEmpty" class="preview-empty hidden">
+                  <strong>未找到 HTML 文件</strong
+                  ><span>该考生只提交了文字作答。</span>
+                </div>
+              </div>
+              <div class="answer-tabs">
+                <button class="answer-tab active" data-tab="html" type="button">
+                  HTML 预览</button
+                ><button class="answer-tab" data-tab="text" type="button">
+                  文字作答
+                </button>
+              </div>
+              <article id="textAnswerPanel" class="text-answer-panel hidden">
+                <span class="admin-overline">PART III TEXT ANSWER</span>
+                <p id="textAnswer">该考生没有填写文字作答。</p>
+              </article>
+            </div>
+          </section>
+          <aside class="review-rail">
+            <div class="rail-head">
+              <span class="admin-overline">CANDIDATE INFO</span
+              ><span id="candidatePosition" class="rail-position">—</span>
+            </div>
+            <div class="candidate-identity">
+              <div id="candidateAvatar" class="candidate-avatar">—</div>
+              <div>
+                <h2 id="candidateName">—</h2>
+                <p id="candidateMeta">—</p>
+              </div>
+            </div>
+            <div class="rail-section submission-meta">
+              <div>
+                <span>提交时间</span><strong id="submittedAt">—</strong>
+              </div>
+              <div>
+                <span>提交文件</span><strong id="submittedFiles">—</strong>
+              </div>
+            </div>
+            <div class="rail-section">
+              <label class="score-label" for="reviewScore">
+                第三卷分数 <small>0–80 分</small>
+                <input
+                  id="reviewScore"
+                  class="review-score-input"
+                  type="number"
+                  min="0"
+                  max="80"
+                  step="1"
+                  inputmode="numeric"
+                  placeholder="请输入分数"
+                />
+              </label>
+              <button id="saveReview" class="review-primary" type="button">
+                保存分数 <span>→</span></button
+              ><small id="saveReviewStatus" class="save-review-status"></small>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </main>
+    <section
+      id="questionEmbed"
+      class="question-embed hidden"
+      aria-label="题库管理"
+    >
+      <iframe id="questionFrame" title="题库管理"></iframe>
+    </section>
+    <script src="/admin.js"></script>
+    <script src="/review.js"></script>
+  </body>
+</html>

@@ -1,44 +1,144 @@
 <!doctype html>
 <html lang="zh-CN">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>301 工作室入学考试</title>
-  <link rel="stylesheet" href="/styles.css">
-</head>
-<body class="student-page">
-  <main class="exam-app">
-    <header class="exam-topbar">
-      <div class="brand"><span class="brand-mark">301</span><span>工作室招生考试</span></div>
-      <nav id="paperStepper" class="paper-stepper" aria-label="考试进度"></nav>
-      <div id="connectionBadge" class="connection-badge">未连接</div>
-    </header>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>301 工作室入学考试</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="student-page">
+    <main class="exam-app">
+      <header class="exam-topbar">
+        <div class="brand">
+          <span class="brand-mark">301</span><span>工作室招生考试</span>
+        </div>
+        <nav
+          id="paperStepper"
+          class="paper-stepper"
+          aria-label="考试进度"
+        ></nav>
+        <div id="connectionBadge" class="connection-badge">未连接</div>
+      </header>
 
-    <section id="loginPanel" class="login-view view">
-      <div class="login-copy"><span class="section-label">STUDIO ENTRANCE EXAM · 2026</span><h1>把你真正会的，<br>写出来。</h1><p>三卷考试将在同一页面完成。请先填写身份信息，等待监考端统一开考。</p></div>
-      <form id="loginForm" class="identity-card"><span class="section-label">身份确认</span><label>姓名<input name="nickname" autocomplete="name" placeholder="请输入姓名" required></label><label>联系电话<input name="contact" autocomplete="tel" placeholder="请输入联系电话" required></label><button class="ink-button" type="submit">进入候考室 <span>→</span></button></form>
-    </section>
+      <section id="loginPanel" class="login-view view">
+        <div class="login-copy">
+          <span class="section-label">STUDIO ENTRANCE EXAM · 2026</span>
+          <h1>把你真正会的，<br />写出来。</h1>
+          <p>
+            三卷考试将在同一页面完成。请先填写身份信息，等待监考端统一开考。
+          </p>
+        </div>
+        <form id="loginForm" class="identity-card">
+          <span class="section-label">身份确认</span
+          ><label
+            >姓名<input
+              name="nickname"
+              autocomplete="name"
+              placeholder="请输入姓名"
+              required /></label
+          ><label
+            >联系电话<input
+              name="contact"
+              autocomplete="tel"
+              placeholder="请输入联系电话"
+              required /></label
+          ><button class="ink-button" type="submit">
+            进入候考室 <span>→</span>
+          </button>
+        </form>
+      </section>
 
-    <section id="waitingPanel" class="waiting-view view hidden"><div class="pulse-orbit"></div><span class="section-label">已连接监考端</span><h2>请等待开考</h2><p><span id="studentNameView">考生</span>，请保持此页面打开。监考老师开始考试后，系统将自动进入第一卷。</p></section>
+      <section id="waitingPanel" class="waiting-view view hidden">
+        <div class="pulse-orbit"></div>
+        <span class="section-label">已连接监考端</span>
+        <h2>请等待开考</h2>
+        <p>
+          <span id="studentNameView">考生</span
+          >，请保持此页面打开。监考老师开始考试后，系统将自动进入第一卷。
+        </p>
+      </section>
 
-    <section id="paperOnePanel" class="selection-view view hidden">
-      <div class="selection-heading"><span class="section-label">第一卷 · 常识与兴趣</span><h1>选择你想先回答的板块。</h1><p>可以任选一个板块开始，也可以全部完成；作答进度会实时保留。</p></div>
-      <div id="moduleGrid" class="module-grid"></div>
-      <aside class="requirements-panel"><div class="panel-handle"></div><span class="section-label">第一卷 / 30 MIN</span><h2>考试要求</h2><p>考基础，不考题海。请独立完成；你可以随时返回这里切换板块。</p><ul><li>硬件、软件、人工智能各 20 题</li><li>C 语言基础共 30 题</li><li>可以随时交卷</li></ul><div id="paperOneProgress" class="overall-progress"></div><button id="submitPaperOne" class="ink-button" type="button">提交第一卷 <span>→</span></button></aside>
-    </section>
+      <section id="paperOnePanel" class="selection-view view hidden">
+        <div class="selection-heading">
+          <span class="section-label">第一卷 · 常识与兴趣</span>
+          <h1>选择你想先回答的板块。</h1>
+          <p>可以任选一个板块开始，也可以全部完成；作答进度会实时保留。</p>
+        </div>
+        <div id="moduleGrid" class="module-grid"></div>
+        <aside class="requirements-panel">
+          <div class="panel-handle"></div>
+          <span class="section-label">第一卷 / 30 MIN</span>
+          <h2>考试要求</h2>
+          <p>考基础，不考题海。请独立完成；你可以随时返回这里切换板块。</p>
+          <ul>
+            <li>硬件、软件、人工智能各 20 题</li>
+            <li>C 语言基础共 30 题</li>
+            <li>可以随时交卷</li>
+          </ul>
+          <div id="paperOneProgress" class="overall-progress"></div>
+          <button id="submitPaperOne" class="ink-button" type="button">
+            提交第一卷 <span>→</span>
+          </button>
+        </aside>
+      </section>
 
-    <section id="instructionPanel" class="instruction-view view hidden"><div class="instruction-sheet"><div class="instruction-number" id="instructionNumber">02</div><span id="instructionKicker" class="section-label"></span><h1 id="instructionTitle"></h1><p id="instructionBody"></p><div id="instructionRules" class="instruction-rules"></div><button id="startPaperBtn" class="ink-button reveal-button" type="button">开始答题 <span>→</span></button></div></section>
+      <section id="instructionPanel" class="instruction-view view hidden">
+        <div class="instruction-sheet">
+          <div class="instruction-number" id="instructionNumber">02</div>
+          <span id="instructionKicker" class="section-label"></span>
+          <h1 id="instructionTitle"></h1>
+          <p id="instructionBody"></p>
+          <div id="instructionRules" class="instruction-rules"></div>
+          <button
+            id="startPaperBtn"
+            class="ink-button reveal-button"
+            type="button"
+          >
+            开始答题 <span>→</span>
+          </button>
+        </div>
+      </section>
 
-    <section id="questionPanel" class="question-view view hidden">
-      <div class="question-header"><button id="backToModules" class="back-button hidden" type="button">← 返回板块</button><div id="questionPaperLabel" class="section-label"></div><div class="question-actions"><span id="saveStatus">自动保存中</span><button id="headerSubmit" class="quiet-submit" type="button">提交本卷</button></div></div>
-      <div id="questionProgress" class="question-progress"></div>
-      <article id="questionSheet" class="question-sheet"><div class="question-count" id="questionCounter"></div><span id="questionType" class="section-label"></span><h2 id="questionTitle"></h2><p id="questionDescription"></p><pre id="questionCode" class="hidden"><code></code></pre><div id="answerMount" class="answer-mount"></div></article>
-      <footer class="question-footer"><button id="prevBtn" class="nav-button" type="button">← 上一题</button><div id="questionDots" class="question-dots"></div><button id="nextBtn" class="ink-button" type="button">下一题 <span>→</span></button></footer>
-    </section>
+      <section id="questionPanel" class="question-view view hidden">
+        <div class="question-header">
+          <button id="backToModules" class="back-button hidden" type="button">
+            ← 返回板块
+          </button>
+          <div id="questionPaperLabel" class="section-label"></div>
+          <div class="question-actions">
+            <span id="saveStatus">自动保存中</span
+            ><button id="headerSubmit" class="quiet-submit" type="button">
+              提交本卷
+            </button>
+          </div>
+        </div>
+        <div id="questionProgress" class="question-progress"></div>
+        <article id="questionSheet" class="question-sheet">
+          <div class="question-count" id="questionCounter"></div>
+          <span id="questionType" class="section-label"></span>
+          <h2 id="questionTitle"></h2>
+          <p id="questionDescription"></p>
+          <pre id="questionCode" class="hidden"><code></code></pre>
+          <div id="answerMount" class="answer-mount"></div>
+        </article>
+        <footer class="question-footer">
+          <button id="prevBtn" class="nav-button" type="button">
+            ← 上一题
+          </button>
+          <div id="questionDots" class="question-dots"></div>
+          <button id="nextBtn" class="ink-button" type="button">
+            下一题 <span>→</span>
+          </button>
+        </footer>
+      </section>
 
-    <section id="submittedPanel" class="submitted-view view hidden"><span class="section-label">SUBMITTED</span><h1>答卷已上传。</h1><p>你的三卷作答已直接提交至监考端。请保持座位，等待后续安排。</p></section>
-  </main>
-  <div id="toast" class="toast" role="status"></div>
-  <script src="/student.js"></script>
-</body>
+      <section id="submittedPanel" class="submitted-view view hidden">
+        <span class="section-label">SUBMITTED</span>
+        <h1>答卷已上传。</h1>
+        <p>你的三卷作答已直接提交至监考端。请保持座位，等待后续安排。</p>
+      </section>
+    </main>
+    <div id="toast" class="toast" role="status"></div>
+    <script src="/student.js"></script>
+  </body>
 </html>

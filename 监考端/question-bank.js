@@ -3,10 +3,23 @@ const path = require("path");
 const Database = require("better-sqlite3");
 
 const BANK_ID = "2026-admission-v1";
+const SEED_DATABASE_PATH = path.join(__dirname, "question-bank.seed.db");
+const QUESTION_STATUSES = new Set(["draft", "active", "retired"]);
+const MODULES_BY_PAPER = new Map([
+  [1, new Set(["hardware", "software", "ai", "c"])],
+  [2, new Set(["code"])],
+  [3, new Set(["open"])],
+]);
 
-function openQuestionBank({ dataDir, studentMarkdownPath, teacherMarkdownPath }) {
+function openQuestionBank({ dataDir, seedDatabasePath = SEED_DATABASE_PATH }) {
   fs.mkdirSync(dataDir, { recursive: true });
-  const db = new Database(path.join(dataDir, "exam.db"));
+  const databasePath = path.join(dataDir, "exam.db");
+  if (!fs.existsSync(databasePath)) {
+    if (!fs.existsSync(seedDatabasePath))
+      throw new Error(`找不到题库种子数据库：${seedDatabasePath}`);
+    fs.copyFileSync(seedDatabasePath, databasePath);
+  }
+  const db = new Database(databasePath);
   db.pragma("journal_mode = WAL");
   db.pragma("foreign_keys = ON");
   db.exec(`
@@ -37,214 +50,376 @@ function openQuestionBank({ dataDir, studentMarkdownPath, teacherMarkdownPath })
     );
   `);
 
-  const count = db.prepare("SELECT COUNT(*) AS count FROM questions WHERE bank_id = ?").get(BANK_ID).count;
-  if (count === 0) seedFromMarkdown(db, studentMarkdownPath, teacherMarkdownPath);
+  const count = db
+    .prepare("SELECT COUNT(*) AS count FROM questions WHERE bank_id = ?")
+    .get(BANK_ID).count;
+  if (count === 0) {
+    db.close();
+    throw new Error("题库数据库为空，请恢复 question-bank.seed.db");
+  }
+
+  let scoringRules = getScoringRules(db);
+  const refreshScoringRules = () => {
+    scoringRules = getScoringRules(db);
+  };
 
   return {
     getPublicBank: () => getPublicBank(db),
     getAdminBank: () => getAdminBank(db),
-    calculateScore: (answers) => calculateScore(db, answers),
-    createQuestion: (input) => createQuestion(db, input),
-    updateQuestion: (id, input) => updateQuestion(db, id, input),
-    close: () => db.close()
+    calculateScore: (answers) => calculateScore(scoringRules, answers),
+    calculateScoreBreakdown: (answers) =>
+      calculateScoreBreakdown(scoringRules, answers),
+    createQuestion: (input) => {
+      const question = createQuestion(db, input);
+      refreshScoringRules();
+      return question;
+    },
+    updateQuestion: (id, input) => {
+      const question = updateQuestion(db, id, input);
+      if (question) refreshScoringRules();
+      return question;
+    },
+    close: () => db.close(),
   };
 }
 
-function seedFromMarkdown(db, studentPath, teacherPath) {
-  const student = fs.readFileSync(studentPath, "utf8");
-  const teacher = fs.readFileSync(teacherPath, "utf8");
-  const parsed = parseBank(student);
-  const answers = parseAnswerKey(teacher);
-  const now = new Date().toISOString();
-  const insert = db.transaction(() => {
-    db.prepare("INSERT INTO question_banks (id, title, created_at, updated_at) VALUES (?, ?, ?, ?)")
-      .run(BANK_ID, "2026年301工作室入学考试", now, now);
-    const insertQuestion = db.prepare(`INSERT INTO questions
-      (id, bank_id, paper, module, number, type, title, description, code, points, status, answer, position, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`);
-    const insertOption = db.prepare("INSERT INTO question_options (question_id, option_key, option_text, position) VALUES (?, ?, ?, ?)");
-    let position = 0;
-    for (const [module, questions] of Object.entries(parsed.paper1)) {
-      for (const question of questions) insertQuestionWithOptions(insertQuestion, insertOption, question, 1, module, answers[question.id], position++, now);
-    }
-    for (const question of parsed.paper2) insertQuestionWithOptions(insertQuestion, insertOption, question, 2, "code", answers[question.id], position++, now);
-    for (const question of parsed.paper3) insertQuestionWithOptions(insertQuestion, insertOption, question, 3, "open", null, position++, now);
-    db.prepare("INSERT INTO paper_documents (bank_id, paper, content, updated_at) VALUES (?, 3, ?, ?)")
-      .run(BANK_ID, parsed.paper3Document, now);
-  });
-  insert();
-}
-
-function insertQuestionWithOptions(statement, optionStatement, question, paper, module, answer, position, now) {
-  statement.run(question.id, BANK_ID, paper, module, question.number, question.type, question.title, question.description, question.code, paper === 2 ? 5 : 1, answer || null, position, now, now);
-  question.choices.forEach((choice, index) => optionStatement.run(question.id, choice.key, choice.text, index));
-}
-
 function getPublicBank(db) {
-  const rows = db.prepare("SELECT * FROM questions WHERE bank_id = ? AND status = 'active' ORDER BY position").all(BANK_ID);
+  const rows = db
+    .prepare(
+      "SELECT * FROM questions WHERE bank_id = ? AND status = 'active' ORDER BY position",
+    )
+    .all(BANK_ID);
   const options = getOptions(db);
   const byId = groupOptions(options);
-  const bank = { version: BANK_ID, paper1: { hardware: [], software: [], ai: [], c: [] }, paper2: [], paper3: [] };
+  const bank = {
+    version: BANK_ID,
+    revision:
+      db.prepare("SELECT version FROM question_banks WHERE id = ?").get(BANK_ID)
+        ?.version || 1,
+    paper1: { hardware: [], software: [], ai: [], c: [] },
+    paper2: [],
+    paper3: [],
+  };
   for (const row of rows) {
     const question = publicQuestion(row, byId[row.id] || []);
-    if (row.paper === 1) bank.paper1[row.module].push(question);
-    else if (row.paper === 2) bank.paper2.push(question);
-    else bank.paper3.push(question);
+    if (row.paper === 1) {
+      if (!bank.paper1[row.module])
+        throw new Error(`题库包含无效模块：${row.module}`);
+      bank.paper1[row.module].push(question);
+    } else if (row.paper === 2) bank.paper2.push(question);
+    else if (row.paper === 3) bank.paper3.push(question);
+    else throw new Error(`题库包含无效试卷编号：${row.paper}`);
   }
   return bank;
 }
 
 function getAdminBank(db) {
-  const rows = db.prepare("SELECT * FROM questions WHERE bank_id = ? ORDER BY position").all(BANK_ID);
+  const rows = db
+    .prepare("SELECT * FROM questions WHERE bank_id = ? ORDER BY position")
+    .all(BANK_ID);
   const byId = groupOptions(getOptions(db));
   return {
     id: BANK_ID,
-    questions: rows.map((row) => ({ ...publicQuestion(row, byId[row.id] || []), answer: row.answer, status: row.status, points: row.points, revision: row.revision })),
-    paperThreeInstructions: db.prepare("SELECT content FROM paper_documents WHERE bank_id = ? AND paper = 3").get(BANK_ID)?.content || ""
+    questions: rows.map((row) => ({
+      ...publicQuestion(row, byId[row.id] || []),
+      answer: row.answer,
+      status: row.status,
+      points: row.points,
+      revision: row.revision,
+    })),
+    paperThreeInstructions:
+      db
+        .prepare(
+          "SELECT content FROM paper_documents WHERE bank_id = ? AND paper = 3",
+        )
+        .get(BANK_ID)?.content || "",
   };
 }
 
-function getOptions(db) { return db.prepare("SELECT * FROM question_options ORDER BY question_id, position").all(); }
+function getOptions(db) {
+  return db
+    .prepare(
+      `SELECT question_options.* FROM question_options
+       JOIN questions ON questions.id = question_options.question_id
+       WHERE questions.bank_id = ?
+       ORDER BY question_options.question_id, question_options.position`,
+    )
+    .all(BANK_ID);
+}
 function groupOptions(options) {
   return options.reduce((grouped, option) => {
-    (grouped[option.question_id] ||= []).push({ key: option.option_key, text: option.option_text });
+    (grouped[option.question_id] ||= []).push({
+      key: option.option_key,
+      text: option.option_text,
+    });
     return grouped;
   }, {});
 }
 function publicQuestion(row, choices) {
-  return { id: row.id, paper: row.paper, module: row.module, number: row.number, type: row.type, title: row.title, description: row.description, code: row.code, choices };
+  return {
+    id: row.id,
+    paper: row.paper,
+    module: row.module,
+    number: row.number,
+    type: row.type,
+    title: row.title,
+    description: row.description,
+    code: row.code,
+    choices,
+  };
 }
 
-function calculateScore(db, answers) {
+function getScoringRules(db) {
+  return db
+    .prepare(
+      `SELECT questions.id, questions.paper, questions.answer, questions.points
+       FROM questions
+       WHERE questions.bank_id = ?
+         AND questions.status = 'active'
+         AND questions.answer IS NOT NULL
+         AND (
+           questions.paper = 2 OR EXISTS (
+             SELECT 1 FROM question_options WHERE question_options.question_id = questions.id
+           )
+         )`,
+    )
+    .all(BANK_ID);
+}
+
+function calculateScore(scoringRules, answers) {
+  return calculateScoreBreakdown(scoringRules, answers).objectiveScore;
+}
+
+function calculateScoreBreakdown(scoringRules, answers) {
   const submitted = answers && typeof answers === "object" ? answers : {};
-  let score = 0;
-  for (const row of db.prepare("SELECT id, answer, points FROM questions WHERE bank_id = ? AND status = 'active' AND answer IS NOT NULL").all(BANK_ID)) {
-    if (String(submitted[row.id] || "").trim() === row.answer) score += row.points;
+  let paperOneRawScore = 0;
+  let paperTwoScore = 0;
+  for (const row of scoringRules) {
+    if (normalizeComparableAnswer(submitted[row.id]) !== row.answer) continue;
+    if (row.paper === 1) paperOneRawScore += row.points;
+    else if (row.paper === 2) paperTwoScore += row.points;
   }
-  return score;
+  const paperOneBaseScore = Math.min(20, paperOneRawScore);
+  const paperOneBonusScore = Math.min(
+    40,
+    Math.max(0, paperOneRawScore - paperOneBaseScore),
+  );
+  const objectiveBaseScore = paperOneBaseScore + paperTwoScore;
+  return {
+    paperOneRawScore,
+    paperOneBaseScore,
+    paperOneBonusScore,
+    paperTwoScore,
+    objectiveBaseScore,
+    objectiveScore: objectiveBaseScore + paperOneBonusScore,
+  };
 }
 
-function updateQuestion(db, id, input) {
-  const existing = db.prepare("SELECT * FROM questions WHERE id = ? AND bank_id = ?").get(id, BANK_ID);
+function normalizeComparableAnswer(value) {
+  return String(value ?? "").trim();
+}
+
+function updateQuestion(db, id, rawInput) {
+  const input = objectInput(rawInput);
+  const existing = db
+    .prepare("SELECT * FROM questions WHERE id = ? AND bank_id = ?")
+    .get(id, BANK_ID);
   if (!existing) return null;
   if (Number(input.revision) !== existing.revision) {
-    const error = new Error("题目已被其他修改覆盖，请刷新后重试"); error.code = "REVISION_CONFLICT"; throw error;
+    const error = new Error("题目已被其他修改覆盖，请刷新后重试");
+    error.code = "REVISION_CONFLICT";
+    throw error;
   }
-  const allowedStatus = new Set(["draft", "active", "retired"]);
   const status = input.status ?? existing.status;
-  if (!allowedStatus.has(status)) { const error = new Error("无效题目状态"); error.code = "VALIDATION_ERROR"; throw error; }
+  if (!QUESTION_STATUSES.has(status)) throw validationError("无效题目状态");
+  validateQuestionLocation(existing.paper, existing.module);
   const now = new Date().toISOString();
-  const title = String(input.title ?? existing.title).trim();
+  const title = boundedText(input.title ?? existing.title, "题干", 500, true);
+  const description = boundedText(
+    input.description ?? existing.description,
+    "题目描述",
+    100000,
+  );
+  const code = boundedText(input.code ?? existing.code, "题目代码", 100000);
+  const type = boundedText(input.type ?? existing.type, "题型", 40, true);
   const points = Number(input.points ?? existing.points);
-  if (!title || !Number.isInteger(points) || points < 0) { const error = new Error("题干和分值不合法"); error.code = "VALIDATION_ERROR"; throw error; }
-  const choices = input.choices === undefined ? null : validateChoices(input.choices, input.answer ?? existing.answer);
+  if (!Number.isInteger(points) || points < 0 || points > 1000)
+    throw validationError("分值必须是 0 到 1000 之间的整数");
+  const answer = nullableText(
+    input.answer === undefined ? existing.answer : input.answer,
+    "正确答案",
+    20000,
+  );
+  const existingChoices = getQuestionOptions(db, id);
+  const choices =
+    input.choices === undefined
+      ? existingChoices
+      : validateChoices(input.choices);
+  validateAnswer(choices, answer);
   db.transaction(() => {
-    db.prepare(`UPDATE questions SET title = ?, description = ?, code = ?, points = ?, status = ?, answer = ?, revision = revision + 1, updated_at = ? WHERE id = ?`)
-      .run(title, String(input.description ?? existing.description), String(input.code ?? existing.code), points, status, input.answer ?? existing.answer, now, id);
-    if (choices) {
+    db.prepare(
+      `UPDATE questions SET type = ?, title = ?, description = ?, code = ?, points = ?, status = ?, answer = ?, revision = revision + 1, updated_at = ? WHERE id = ?`,
+    ).run(type, title, description, code, points, status, answer, now, id);
+    if (input.choices !== undefined) {
       db.prepare("DELETE FROM question_options WHERE question_id = ?").run(id);
-      const insert = db.prepare("INSERT INTO question_options (question_id, option_key, option_text, position) VALUES (?, ?, ?, ?)");
-      choices.forEach((choice, index) => insert.run(id, choice.key, choice.text, index));
+      const insert = db.prepare(
+        "INSERT INTO question_options (question_id, option_key, option_text, position) VALUES (?, ?, ?, ?)",
+      );
+      choices.forEach((choice, index) =>
+        insert.run(id, choice.key, choice.text, index),
+      );
     }
+    touchQuestionBank(db, now);
   })();
   return db.prepare("SELECT * FROM questions WHERE id = ?").get(id);
 }
 
-function createQuestion(db, input) {
+function createQuestion(db, rawInput) {
+  const input = objectInput(rawInput);
   const id = String(input.id || "").trim();
   const paper = Number(input.paper);
   const module = String(input.module || "").trim();
   const number = Number(input.number);
-  const title = String(input.title || "").trim();
+  const title = boundedText(input.title, "题干", 500, true);
+  const description = boundedText(input.description, "题目描述", 100000);
+  const code = boundedText(input.code, "题目代码", 100000);
   const points = Number(input.points ?? 1);
-  if (!/^[a-z0-9]+-[a-z0-9-]+$/i.test(id) || ![1, 2, 3].includes(paper) || !module || !Number.isInteger(number) || !title || !Number.isInteger(points) || points < 0) {
-    const error = new Error("题目字段不完整或格式不正确"); error.code = "VALIDATION_ERROR"; throw error;
+  if (
+    !/^[a-z0-9]+-[a-z0-9-]+$/i.test(id) ||
+    id.length > 64 ||
+    !Number.isInteger(number) ||
+    number < 1 ||
+    number > 10000 ||
+    !Number.isInteger(points) ||
+    points < 0 ||
+    points > 1000
+  ) {
+    throw validationError("题目字段不完整或格式不正确");
   }
-  if (db.prepare("SELECT 1 FROM questions WHERE id = ?").get(id)) { const error = new Error("题目 ID 已存在"); error.code = "CONFLICT"; throw error; }
+  validateQuestionLocation(paper, module);
+  if (db.prepare("SELECT 1 FROM questions WHERE id = ?").get(id)) {
+    const error = new Error("题目 ID 已存在");
+    error.code = "CONFLICT";
+    throw error;
+  }
   const status = input.status ?? "draft";
-  if (!new Set(["draft", "active", "retired"]).has(status)) { const error = new Error("无效题目状态"); error.code = "VALIDATION_ERROR"; throw error; }
-  const choices = validateChoices(input.choices || [], input.answer);
-  const position = db.prepare("SELECT COALESCE(MAX(position), -1) + 1 AS position FROM questions WHERE bank_id = ?").get(BANK_ID).position;
+  if (!QUESTION_STATUSES.has(status)) throw validationError("无效题目状态");
+  const choices = validateChoices(input.choices || []);
+  const answer = nullableText(input.answer, "正确答案", 20000);
+  validateAnswer(choices, answer);
+  const type = boundedText(
+    input.type || (choices.length ? "选择题" : "作答题"),
+    "题型",
+    40,
+    true,
+  );
+  const position = db
+    .prepare(
+      "SELECT COALESCE(MAX(position), -1) + 1 AS position FROM questions WHERE bank_id = ?",
+    )
+    .get(BANK_ID).position;
   const now = new Date().toISOString();
   db.transaction(() => {
-    db.prepare(`INSERT INTO questions (id, bank_id, paper, module, number, type, title, description, code, points, status, answer, position, created_at, updated_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(id, BANK_ID, paper, module, number, String(input.type || (choices.length ? "选择题" : "作答题")), title, String(input.description || ""), String(input.code || ""), points, status, input.answer || null, position, now, now);
-    const insert = db.prepare("INSERT INTO question_options (question_id, option_key, option_text, position) VALUES (?, ?, ?, ?)");
-    choices.forEach((choice, index) => insert.run(id, choice.key, choice.text, index));
+    db.prepare(
+      `INSERT INTO questions (id, bank_id, paper, module, number, type, title, description, code, points, status, answer, position, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(
+      id,
+      BANK_ID,
+      paper,
+      module,
+      number,
+      type,
+      title,
+      description,
+      code,
+      points,
+      status,
+      answer,
+      position,
+      now,
+      now,
+    );
+    const insert = db.prepare(
+      "INSERT INTO question_options (question_id, option_key, option_text, position) VALUES (?, ?, ?, ?)",
+    );
+    choices.forEach((choice, index) =>
+      insert.run(id, choice.key, choice.text, index),
+    );
+    touchQuestionBank(db, now);
   })();
   return db.prepare("SELECT * FROM questions WHERE id = ?").get(id);
 }
 
-function validateChoices(value, answer) {
-  if (!Array.isArray(value)) { const error = new Error("选项必须是数组"); error.code = "VALIDATION_ERROR"; throw error; }
-  const choices = value.map((choice) => ({ key: String(choice.key || "").trim(), text: String(choice.text || "").trim() }));
-  if (choices.some((choice) => !choice.key || !choice.text) || new Set(choices.map((choice) => choice.key)).size !== choices.length) {
-    const error = new Error("选项内容不能为空，且选项键不能重复"); error.code = "VALIDATION_ERROR"; throw error;
+function validateChoices(value) {
+  if (!Array.isArray(value)) {
+    throw validationError("选项必须是数组");
   }
-  if (answer && choices.length && !choices.some((choice) => choice.key === answer)) { const error = new Error("正确答案不在选项中"); error.code = "VALIDATION_ERROR"; throw error; }
+  if (value.length > 20) throw validationError("单题选项不能超过 20 个");
+  const choices = value.map((choice) => ({
+    key: boundedText(choice?.key, "选项键", 20, true),
+    text: boundedText(choice?.text, "选项内容", 2000, true),
+  }));
+  if (
+    choices.some((choice) => !choice.key || !choice.text) ||
+    new Set(choices.map((choice) => choice.key)).size !== choices.length
+  ) {
+    throw validationError("选项内容不能为空，且选项键不能重复");
+  }
   return choices;
 }
 
-function parseBank(markdown) {
-  const firstStart = markdown.indexOf("# 第一卷");
-  const secondStart = markdown.indexOf("# 第二卷", firstStart);
-  const thirdStart = markdown.indexOf("# 第三卷", secondStart);
-  const first = markdown.slice(firstStart, secondStart);
-  const second = markdown.slice(secondStart, thirdStart);
-  const third = markdown.slice(thirdStart);
-  return {
-    paper1: {
-      hardware: parseQuestions(section(first, "## 第一部分：硬件开发", "## 第二部分：软件开发"), "hardware"),
-      software: parseQuestions(section(first, "## 第二部分：软件开发", "## 第三部分：人工智能"), "software"),
-      ai: parseQuestions(section(first, "## 第三部分：人工智能", "## 第四部分：C 语言基础"), "ai"),
-      c: parseQuestions(section(first, "## 第四部分：C 语言基础"), "c")
-    },
-    paper2: parseQuestions(second, "p2"),
-    paper3: [{ id: "p3-game", number: 1, type: "实践任务", title: "用 AI 做一个小游戏", description: strip(third.slice(third.indexOf("## 任务描述"), third.indexOf("## 评分标准"))), code: "", choices: [] }],
-    paper3Document: third.slice(third.indexOf("## 任务描述"), third.indexOf("## 评分标准")).trim()
-  };
+function getQuestionOptions(db, questionId) {
+  return db
+    .prepare(
+      "SELECT option_key AS key, option_text AS text FROM question_options WHERE question_id = ? ORDER BY position",
+    )
+    .all(questionId);
 }
 
-function section(text, start, end) { const from = text.indexOf(start); const to = end ? text.indexOf(end, from + start.length) : -1; return from < 0 ? "" : text.slice(from, to < 0 ? undefined : to); }
-function parseQuestions(text, group) {
-  const results = [];
-  const regular = /\*\*(\d+)\.\*\*\s*([\s\S]*?)(?=\n\*\*\d+\.\*\*|\n### |\n## |\n# |$)/g;
-  let match;
-  while ((match = regular.exec(text))) {
-    const raw = match[2].trim();
-    const choices = [...raw.matchAll(/^- ([A-D])\.\s+(.+)$/gm)].map((item) => ({ key: item[1], text: strip(item[2]) }));
-    const judgment = [...raw.matchAll(/^- (正确|错误)$/gm)].map((item) => ({ key: item[1], text: item[1] }));
-    const code = (raw.match(/```(?:\w+)?\n([\s\S]*?)```/) || [])[1] || "";
-    const description = raw.replace(/```[\s\S]*?```/g, "").replace(/^- [A-D]\. .+$/gm, "").replace(/^- (正确|错误)$/gm, "").trim();
-    results.push({ id: `${group}-${match[1]}`, number: Number(match[1]), type: choices.length ? "选择题" : judgment.length ? "判断题" : "作答题", title: `第 ${match[1]} 题`, description: strip(description), code, choices: choices.length ? choices : judgment });
-  }
-  if (!results.length) {
-    const titled = /### 题目 (\d+)[^\n]*\n([\s\S]*?)(?=\n### 题目 |\n## |\n# |$)/g;
-    while ((match = titled.exec(text))) {
-      const raw = match[2].trim();
-      const choices = [...raw.matchAll(/^- ([A-D])\.\s+(.+)$/gm)].map((item) => ({ key: item[1], text: strip(item[2]) }));
-      const code = (raw.match(/```(?:\w+)?\n([\s\S]*?)```/) || [])[1] || "";
-      const description = raw.replace(/```[\s\S]*?```/g, "").replace(/^- [A-D]\. .+$/gm, "").trim();
-      results.push({ id: `${group}-${match[1]}`, number: Number(match[1]), type: choices.length ? "选择题" : "作答题", title: `第 ${match[1]} 题`, description: strip(description), code, choices });
-    }
-  }
-  return results;
+function validateQuestionLocation(paper, module) {
+  if (!MODULES_BY_PAPER.get(paper)?.has(module))
+    throw validationError("试卷与题目模块不匹配");
 }
-function strip(text) { return String(text).replace(/\*\*/g, "").replace(/`/g, "").replace(/\n{3,}/g, "\n\n").trim(); }
-function parseAnswerKey(markdown) {
-  const first = markdown.slice(markdown.indexOf("## 第一卷答案"), markdown.indexOf("## 第二卷答案"));
-  const second = markdown.slice(markdown.indexOf("## 第二卷答案"), markdown.indexOf("## 第三卷评分标准"));
-  const key = {};
-  for (const match of first.matchAll(/\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|/g)) {
-    const number = Number(match[1]); const answer = match[2].replaceAll("*", "").trim();
-    const group = number <= 20 ? "hardware" : number <= 40 ? "software" : number <= 60 ? "ai" : "c";
-    if (/^[A-D]$/.test(answer) || answer === "正确" || answer === "错误") key[`${group}-${number}`] = answer;
-  }
-  for (const match of second.matchAll(/\|\s*(\d+)\s*\|\s*([^|]+?)\s*\|/g)) {
-    const answer = match[2].replaceAll("*", "").trim(); if (/^[A-D]$/.test(answer)) key[`p2-${match[1]}`] = answer;
-  }
-  return key;
+
+function validateAnswer(choices, answer) {
+  if (
+    choices.length &&
+    answer &&
+    !choices.some((choice) => choice.key === answer)
+  )
+    throw validationError("正确答案不在选项中");
+  if (!answer) throw validationError("每道题都必须设置正确答案或参考答案");
+}
+
+function objectInput(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value))
+    throw validationError("题目请求格式错误");
+  return value;
+}
+
+function boundedText(value, label, maxLength, required = false) {
+  const text = String(value ?? "").trim();
+  if ((required && !text) || text.length > maxLength)
+    throw validationError(`${label}格式不正确或内容过长`);
+  return text;
+}
+
+function nullableText(value, label, maxLength) {
+  const text = boundedText(value, label, maxLength);
+  return text || null;
+}
+
+function touchQuestionBank(db, now) {
+  db.prepare(
+    "UPDATE question_banks SET version = version + 1, updated_at = ? WHERE id = ?",
+  ).run(now, BANK_ID);
+}
+
+function validationError(message) {
+  const error = new Error(message);
+  error.code = "VALIDATION_ERROR";
+  return error;
 }
 
 module.exports = { openQuestionBank };

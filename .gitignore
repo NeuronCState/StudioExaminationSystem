@@ -1,7 +1,11 @@
 node_modules/
 submissions/
+test-results/
+playwright-report/
 监考端/data/
 .DS_Store
+*.db-shm
+*.db-wal
 target/
 dist/
 src-tauri/target/

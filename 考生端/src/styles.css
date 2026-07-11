@@ -20,7 +20,13 @@ body {
     radial-gradient(circle at top left, rgba(0, 0, 0, 0.07), transparent 22rem),
     var(--bg);
   color: var(--text);
-  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+  font-family:
+    ui-sans-serif,
+    -apple-system,
+    BlinkMacSystemFont,
+    "Segoe UI",
+    "Microsoft YaHei",
+    sans-serif;
 }
 
 .shell {
@@ -119,4 +125,44 @@ code {
 
 .status.danger {
   color: var(--danger);
+}
+
+/* 手机端优先让身份确认在一屏内完成，并为刘海屏保留安全边距。 */
+@media (max-width: 560px) {
+  .shell {
+    min-height: 100dvh;
+    padding: max(16px, env(safe-area-inset-top)) 16px
+      max(16px, env(safe-area-inset-bottom));
+    place-items: center;
+  }
+  .card {
+    padding: 22px;
+    border-radius: 14px;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.07);
+  }
+  h1 {
+    margin-bottom: 5px;
+    font-size: 24px;
+  }
+  p {
+    line-height: 1.55;
+    font-size: 14px;
+  }
+  form {
+    gap: 12px;
+    margin-top: 18px;
+  }
+  label { gap: 6px; }
+  input,
+  button { padding: 11px 12px; }
+  .tips {
+    gap: 6px;
+    margin-top: 16px;
+    padding-top: 14px;
+  }
+  .status {
+    min-height: 18px;
+    margin-top: 12px;
+    font-size: 13px;
+  }
 }

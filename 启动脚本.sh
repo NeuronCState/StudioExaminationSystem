@@ -6,7 +6,7 @@ PROCTOR_DIR="$ROOT_DIR/监考端"
 
 PROCTOR_PORT="${PROCTOR_PORT:-3000}"
 AUTO_OPEN="${AUTO_OPEN:-1}"
-AUTO_KILL_PORT="${AUTO_KILL_PORT:-1}"
+AUTO_KILL_PORT="${AUTO_KILL_PORT:-0}"
 
 PIDS=()
 
@@ -134,6 +134,31 @@ wait_for_url() {
   return 1
 }
 
+show_candidate_addresses() {
+  local found="0"
+  while IFS= read -r address; do
+    [[ -n "$address" ]] || continue
+    info "考生端填写：${address}:${PROCTOR_PORT}"
+    found="1"
+  done < <(
+    node -e '
+      const os = require("os");
+      const addresses = new Set();
+      for (const entries of Object.values(os.networkInterfaces())) {
+        for (const item of entries || []) {
+          if (item.family === "IPv4" && !item.internal && !item.address.startsWith("169.254.")) {
+            addresses.add(item.address);
+          }
+        }
+      }
+      process.stdout.write([...addresses].join("\n") + (addresses.size ? "\n" : ""));
+    '
+  )
+  if [[ "$found" != "1" ]]; then
+    warn "未找到局域网 IPv4。请确认监考电脑热点已开启，再重新启动。"
+  fi
+}
+
 check_environment() {
   [[ -d "$PROCTOR_DIR" ]] || fail "找不到监考端目录：$PROCTOR_DIR"
 
@@ -176,7 +201,7 @@ main() {
   fi
 
   info "监考端管理页：http://127.0.0.1:${PROCTOR_PORT}/admin"
-  info "考生端里填写：127.0.0.1:${PROCTOR_PORT}"
+  show_candidate_addresses
 
   if [[ "$AUTO_OPEN" == "1" ]] && command -v open >/dev/null 2>&1; then
     open "http://127.0.0.1:${PROCTOR_PORT}/admin" >/dev/null 2>&1 || true
